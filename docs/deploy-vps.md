@@ -165,6 +165,14 @@ docker compose --env-file .env -f gateway/docker-compose.prod.yml up -d --build
 
 Os tokens e o certificado ficam em volumes e sobrevivem.
 
+Se o `git pull` trouxe mudança no `gateway/Caddyfile`, reinicie também o proxy:
+o `up --build` só recria o gateway, e o Caddy continua com a configuração que
+leu ao subir. Foi assim que o `/tts` respondeu 404 no dia em que entrou.
+
+```bash
+docker compose --env-file .env -f gateway/docker-compose.prod.yml restart proxy
+```
+
 ## O que este deploy ainda não tem
 
 - **Backup do volume `gateway-data`.** Perder o volume é reautorizar o Spotify
