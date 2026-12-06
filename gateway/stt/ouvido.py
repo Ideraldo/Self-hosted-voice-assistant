@@ -58,6 +58,34 @@ def limpar(texto: str) -> str:
     return texto
 
 
+#: O Whisper trabalha em 16 kHz mono.
+TAXA = 16000
+
+
+def decodificar(audio: bytes):
+    """O arquivo gravado vira amostras float32 em 16 kHz mono.
+
+    O faster-whisper sabe abrir arquivos sozinho, mas faz isso chamando o PyAV
+    com um argumento que versões novas do PyAV não aceitam mais; a primeira
+    transcrição na VPS morreu aí. Decodificar aqui, só com o que o PyAV mantém
+    estável, tira essa dependência entre as versões dos dois pacotes.
+    """
+    import av
+    import numpy as np
+
+    pedacos = []
+    with av.open(io.BytesIO(audio)) as arquivo:
+        conversor = av.AudioResampler(format="s16", layout="mono", rate=TAXA)
+        for quadro in arquivo.decode(audio=0):
+            for convertido in conversor.resample(quadro):
+                pedacos.append(convertido.to_ndarray().reshape(-1))
+        for convertido in conversor.resample(None):  # o que ficou no conversor
+            pedacos.append(convertido.to_ndarray().reshape(-1))
+    if not pedacos:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(pedacos).astype(np.float32) / 32768.0
+
+
 class OuvidoDoServidor:
     def __init__(self, modelo: str, diretorio: Path, beam_size: int = 1) -> None:
         self.nome = modelo
@@ -91,8 +119,11 @@ class OuvidoDoServidor:
             self._modelo = self._carregar()
             log.info("modelo %s carregado em %.1fs", self.nome, time.perf_counter() - inicio)
         inicio = time.perf_counter()
+        amostras = decodificar(audio)
+        if amostras.size < TAXA // 4:  # menos de um quarto de segundo: nao ha fala
+            return ""
         segmentos, info = self._modelo.transcribe(
-            io.BytesIO(audio),
+            amostras,
             language="pt",
             beam_size=self._beam,
             # Corta o silêncio antes de transcrever: é mais rápido, e é o que

@@ -43,6 +43,10 @@ def ouvido_falso(monkeypatch, modelo=None, erro: Exception | None = None):
         return modelo or WhisperFalso(" Que horas ", " são? ")
 
     monkeypatch.setattr(o, "_carregar", carregar)
+    # O PyAV nao esta no CI: o decodificador vira um vetor de um segundo.
+    monkeypatch.setattr(
+        "gateway.stt.ouvido.decodificar", lambda audio: __import__("numpy").zeros(16000, dtype="float32")
+    )
     return o, cargas
 
 
@@ -78,6 +82,13 @@ async def test_silencio_devolve_vazio_e_nao_erro(monkeypatch):
     assert await o.texto(b"") == "" and len(cargas) == 1  # corpo vazio nem carrega o modelo de novo
 
 
+async def test_gravacao_curta_demais_nem_chega_ao_modelo(monkeypatch):
+    modelo = WhisperFalso("inventado")
+    o, _ = ouvido_falso(monkeypatch, modelo)
+    monkeypatch.setattr("gateway.stt.ouvido.decodificar", lambda a: __import__("numpy").zeros(800, dtype="float32"))
+    assert await o.texto(b"clique") == "" and modelo.opcoes == {}
+
+
 async def test_carrega_o_modelo_uma_vez(monkeypatch):
     o, cargas = ouvido_falso(monkeypatch)
     await o.texto(b"a")
@@ -94,7 +105,12 @@ async def test_falha_ao_carregar_nao_e_tentada_a_cada_fala(monkeypatch):
 
 
 async def test_arquivo_que_nao_e_audio_vira_erro_de_pedido_e_nao_desliga_o_ouvido(monkeypatch):
-    o, _ = ouvido_falso(monkeypatch, WhisperFalso(erro=RuntimeError("Invalid data found")))
+    o, _ = ouvido_falso(monkeypatch)
+
+    def ilegivel(audio):
+        raise RuntimeError("Invalid data found when processing input")
+
+    monkeypatch.setattr("gateway.stt.ouvido.decodificar", ilegivel)
     with pytest.raises(ValueError):
         await o.texto(b"lixo")
     assert o._erro is None  # um arquivo ruim nao condena os proximos
@@ -145,8 +161,13 @@ def test_stt_recusa_corpo_enorme_pelo_tamanho_declarado(cliente):
 
 
 def test_stt_arquivo_ilegivel_e_400(monkeypatch):
-    o, _ = ouvido_falso(monkeypatch, WhisperFalso(erro=RuntimeError("Invalid data")))
+    o, _ = ouvido_falso(monkeypatch)
     monkeypatch.setattr(main, "ouvido", o)
+
+    def ilegivel(audio):
+        raise RuntimeError("Invalid data")
+
+    monkeypatch.setattr("gateway.stt.ouvido.decodificar", ilegivel)
     assert TestClient(main.app).post("/stt", content=b"lixo", headers=TOKEN).status_code == 400
 
 
