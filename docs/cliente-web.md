@@ -42,7 +42,7 @@ que muda é onde a voz acontece e o que o cliente sabe fazer sozinho.
 | | Aparelho (`device/`) | Cliente web |
 |---|---|---|
 | Ouvir | Whisper local | o reconhecimento de voz do navegador |
-| Falar | Piper, com a voz treinada | a voz de síntese do navegador |
+| Falar | Piper local, com a voz treinada | Piper no gateway (`POST /tts`); a voz do navegador fica de reserva |
 | Timer e alarme | locais, funcionam sem rede | não tem |
 | Hora, sem rede | nível 0, por regex | não tem |
 | Wake word | sim | não: é toque no rosto |
@@ -52,6 +52,27 @@ reconhecimento manda o áudio para o serviço do Google; no Safari, para o da
 Apple. É de graça, não pede nada da VPS e resolve o celular hoje, mas não é o
 "só offline" do aparelho. Onde o navegador não tem reconhecimento (Firefox, por
 exemplo) a página avisa e só o `?teclado` funciona.
+
+**Quem fala é o gateway, e isso é uma exceção à D15.** A primeira versão usava
+a síntese de voz do navegador. No iPhone ela fica muda depois que o microfone é
+usado, e nenhum ajuste de página resolveu. Então, só para este cliente, o
+gateway gera o áudio de cada frase com o Piper e a página toca como mídia
+comum. O gateway passa a carregar um modelo, que é o que a D15 proibia; o custo
+é contido porque a voz só é carregada na primeira frase pedida.
+
+A voz padrão é `pt_BR-cadu-medium`, baixada sozinha na primeira frase. Para
+usar a voz treinada, copie `pt_BR-ideraldo-medium.onnx` e o `.onnx.json` para o
+diretório de vozes no volume do gateway e ponha o nome em `WEB_TTS_VOICE`:
+
+```bash
+for f in pt_BR-ideraldo-medium.onnx pt_BR-ideraldo-medium.onnx.json; do
+  docker compose --env-file .env -f gateway/docker-compose.prod.yml exec -T gateway \
+      sh -c "mkdir -p gateway/data/vozes && cat > gateway/data/vozes/$f" < /tmp/$f
+done
+```
+
+`WEB_TTS_VOICE` vazio desliga a voz do servidor; a página então usa a do
+navegador. O `/health` mostra a voz em uso em `voz_web`.
 
 **Sem timer nem alarme.** A página manda `local_tools: false` no
 `session_start`, e o gateway deixa de oferecer essas ferramentas ao modelo

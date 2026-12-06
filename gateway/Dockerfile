@@ -10,8 +10,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # So as dependencias do gateway (D13): sem torch, sem modelo, sem bancada.
-COPY requirements-gateway.txt .
-RUN pip install --no-cache-dir -r requirements-gateway.txt
+COPY requirements-gateway.txt requirements-gateway-voz.txt ./
+RUN pip install --no-cache-dir -r requirements-gateway.txt -r requirements-gateway-voz.txt
 
 COPY common/ ./common/
 COPY gateway/ ./gateway/

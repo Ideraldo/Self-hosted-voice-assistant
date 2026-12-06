@@ -13,8 +13,9 @@
   Fala o mesmo protocolo do `device/`: abre um WebSocket no /ws do gateway,
   manda `session_start` com o token e depois uma `utterance` por frase. A
   diferença é onde a voz acontece. No aparelho, Whisper e Piper rodam
-  localmente (D1). Aqui quem ouve e quem fala é o navegador, pelas APIs de voz
-  dele.
+  localmente (D1). Aqui quem ouve é o navegador, pelo reconhecimento de voz
+  dele, e quem fala é o gateway: ele gera o áudio de cada frase (POST /tts) e a
+  página toca. A voz do próprio navegador fica só de reserva.
 
   A tela é só o rosto, como no aparelho: nada de conversa escrita. Toca-se no
   rosto para falar, e a resposta vem por voz.
@@ -252,83 +253,198 @@ function confuso() {
 
 // ---------- a voz de saída ----------
 
+// Duas vozes, nesta ordem de preferência:
+//
+//   servidor   o gateway gera o WAV (POST /tts) e a página toca como mídia
+//              comum. É o caminho que funciona no iPhone, onde a voz do
+//              navegador fica muda depois que o microfone é usado.
+//   navegador  a síntese do próprio navegador. Fica de reserva para quando o
+//              gateway não tem voz (responde 503) ou não responde.
+//
+// As frases chegam uma a uma e são pedidas ao servidor assim que chegam, em
+// paralelo; tocam em ordem. A segunda já está pronta quando a primeira acaba.
+
+// Um décimo de segundo de silêncio em WAV. É o que se toca dentro do toque
+// para o navegador liberar o elemento de áudio para as respostas seguintes.
+function wavDeSilencio() {
+  const amostras = 800, bytes = new Uint8Array(44 + amostras * 2), v = new DataView(bytes.buffer);
+  const txt = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  txt(0, "RIFF"); v.setUint32(4, 36 + amostras * 2, true); txt(8, "WAVEfmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true); txt(36, "data"); v.setUint32(40, amostras * 2, true);
+  return URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+}
+
 const falante = {
   pendentes: 0,
   aoCalar: null,
-  // As falas em curso ficam guardadas aqui até terminarem. Sem uma referência
-  // viva o Chrome pode recolher o objeto no meio da frase, e aí a fala corta e
-  // o `onend` nunca chega.
+  servidor: true,           // vira false no primeiro 503 ou falha de rede
+  tocador: new Audio(),     // um elemento só: o que foi liberado no toque
+  fila: [],                 // frases esperando a vez: {texto, audio}
+  tocando: false,
+  geracao: 0,               // muda a cada `calar`; resposta atrasada é descartada
+  silencio: wavDeSilencio(),
+  // As falas do navegador ficam guardadas até terminarem. Sem uma referência
+  // viva o Chrome pode recolher o objeto no meio da frase.
   vivas: new Set(),
-  disponivel: "speechSynthesis" in window,
+  sintese: "speechSynthesis" in window,
   ocupado() { return this.pendentes > 0; },
+
+  dizer(texto) {
+    this.pendentes += 1;
+    if (this.servidor) {
+      this.fila.push({ texto, audio: this.buscar(texto) });
+      this.tocarProxima();
+    } else {
+      this.dizerNoNavegador(texto);
+    }
+    pintar();
+  },
+
+  // Acabou uma frase, por qualquer caminho.
+  fim() {
+    this.pendentes = Math.max(0, this.pendentes - 1);
+    pintar();
+    if (!this.pendentes && this.aoCalar) { const f = this.aoCalar; this.aoCalar = null; f(); }
+  },
+
+  // ----- a voz do servidor -----
+
+  async buscar(texto) {
+    try {
+      const r = await fetch("/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Device-Token": token },
+        body: JSON.stringify({ text: texto }),
+      });
+      if (!r.ok) {
+        // 503: o gateway não tem voz. Não adianta pedir de novo a cada frase.
+        if (r.status === 503 || r.status === 404) this.servidor = false;
+        depurar("voz do servidor: " + r.status);
+        return null;
+      }
+      return URL.createObjectURL(await r.blob());
+    } catch {
+      depurar("voz do servidor: sem resposta");
+      return null;
+    }
+  },
+
+  async tocarProxima() {
+    if (this.tocando) return;
+    const item = this.fila.shift();
+    if (!item) return;
+    this.tocando = true;
+    const geracao = this.geracao;
+    const url = await item.audio;
+    if (geracao !== this.geracao) {  // calaram enquanto o áudio vinha
+      if (url) URL.revokeObjectURL(url);
+      return;
+    }
+    const seguir = () => { this.tocando = false; this.tocarProxima(); };
+    if (!url) {
+      // Sem áudio do servidor para esta frase: a voz do navegador assume.
+      this.dizerNoNavegador(item.texto);
+      return seguir();
+    }
+    const encerrar = (erro) => {
+      this.tocador.onended = this.tocador.onerror = null;
+      URL.revokeObjectURL(url);
+      if (geracao !== this.geracao) return;
+      if (erro) {
+        confuso();
+        // A resposta existe e o som falhou: mostra o texto, senão ela se perde.
+        avisar(item.texto + "  (o som falhou: " + erro + ")", "erro", true);
+      }
+      this.fim();
+      seguir();
+    };
+    this.tocador.onended = () => encerrar(null);
+    this.tocador.onerror = () => encerrar("arquivo de audio");
+    this.tocador.src = url;
+    depurar("falando: " + item.texto);
+    try { await this.tocador.play(); } catch (e) { encerrar(e.name || "bloqueado"); }
+  },
+
+  // ----- a voz do navegador -----
+
   voz() {
     const vozes = speechSynthesis.getVoices();
     return vozes.find((v) => v.lang === "pt-BR") || vozes.find((v) => v.lang.replace("_", "-").startsWith("pt")) || null;
   },
-  dizer(texto) {
-    // Sem voz neste navegador, a resposta ao menos aparece: sumir com ela
-    // faria parecer que o aparelho não respondeu.
-    if (!this.disponivel) return avisar(texto, "", true);
+
+  dizerNoNavegador(texto) {
+    // Sem voz nenhuma, a resposta ao menos aparece: sumir com ela faria
+    // parecer que o aparelho não respondeu.
+    if (!this.sintese) { avisar(texto, "", true); return this.fim(); }
     const u = new SpeechSynthesisUtterance(texto);
     u.lang = "pt-BR";
     const voz = this.voz();
     if (voz) u.voice = voz;
-    const fim = () => {
-      if (!this.vivas.delete(u)) return;  // `onend` e `onerror` podem vir os dois
-      this.pendentes = Math.max(0, this.pendentes - 1);
-      pintar();
-      if (!this.pendentes && this.aoCalar) { const f = this.aoCalar; this.aoCalar = null; f(); }
-    };
-    u.onstart = () => depurar("falando: " + texto);
+    const fim = () => { if (this.vivas.delete(u)) this.fim(); };  // `onend` e `onerror` podem vir os dois
+    u.onstart = () => depurar("falando (navegador): " + texto);
     u.onend = fim;
     u.onerror = (e) => {
       // `canceled` e `interrupted` são a própria página calando a fala.
       if (e.error !== "canceled" && e.error !== "interrupted") {
         confuso();
-        // A resposta existe e a voz falhou: mostra o texto, senão ela se perde.
         avisar(texto + "  (a voz falhou: " + e.error + ")", "erro", true);
       }
       fim();
     };
     this.vivas.add(u);
-    this.pendentes += 1;
-    // O Chrome às vezes deixa a síntese "pausada" depois de um cancelamento, e
-    // aí toda fala entra na fila e nenhuma sai. Retomar antes de falar é barato.
+    // O Chrome às vezes deixa a síntese "pausada" depois de um cancelamento.
     speechSynthesis.resume();
     speechSynthesis.speak(u);
-    pintar();
   },
+
+  // ----- comuns -----
+
   calar() {
-    if (!this.disponivel) return;
-    const falava = this.pendentes > 0 || speechSynthesis.speaking || speechSynthesis.pending;
+    this.geracao += 1;
     this.pendentes = 0;
     this.aoCalar = null;
-    this.vivas.clear();
-    // Só cancela se há o que cancelar: um `cancel()` seguido de `speak()` faz
-    // alguns navegadores engolirem a fala seguinte.
-    if (falava) speechSynthesis.cancel();
+    this.fila = [];
+    this.tocando = false;
+    this.tocador.onended = this.tocador.onerror = null;
+    try { this.tocador.pause(); } catch {}
+    if (this.sintese) {
+      const falava = this.vivas.size > 0 || speechSynthesis.speaking || speechSynthesis.pending;
+      this.vivas.clear();
+      // Só cancela se há o que cancelar: um `cancel()` seguido de `speak()`
+      // faz alguns navegadores engolirem a fala seguinte.
+      if (falava) speechSynthesis.cancel();
+    }
     pintar();
   },
-  // No celular a síntese só funciona depois de uma fala iniciada dentro de um
-  // toque. Uma fala vazia não conta em todo navegador; esta tem texto e volume
-  // zero, e é refeita a cada toque porque há navegador que esquece a permissão.
+
+  // No celular o som só toca depois de um áudio iniciado dentro de um toque.
+  // Toca-se um silêncio no mesmo elemento que depois toca as respostas; é
+  // refeito a cada toque porque há navegador que esquece a permissão.
   destravar() {
-    if (!this.disponivel) return;
     this.destravado = true;
     if (this.ocupado()) return;
-    const u = new SpeechSynthesisUtterance("oi");
-    u.lang = "pt-BR";
-    u.volume = 0;
-    speechSynthesis.resume();
-    speechSynthesis.speak(u);
+    this.tocador.src = this.silencio;
+    this.tocador.play().catch(() => {});
+    // A síntese do navegador só é destravada se for ela a voz em uso: no
+    // iPhone, mexer nela junto com o microfone atrapalha o áudio comum.
+    if (!this.servidor && this.sintese) {
+      const u = new SpeechSynthesisUtterance("oi");
+      u.lang = "pt-BR";
+      u.volume = 0;
+      speechSynthesis.resume();
+      speechSynthesis.speak(u);
+    }
   },
+
   // Faz algo quando a fala em curso acabar, ou já, se não há fala.
   depois(f) { if (this.ocupado()) this.aoCalar = f; else f(); },
 };
 
 // A lista de vozes chega depois da página em vários navegadores. Pedir cedo faz
 // com que ela já esteja carregada na primeira resposta.
-if (falante.disponivel) {
+if (falante.sintese) {
   speechSynthesis.getVoices();
   speechSynthesis.addEventListener?.("voiceschanged", () => {
     const vozes = speechSynthesis.getVoices();

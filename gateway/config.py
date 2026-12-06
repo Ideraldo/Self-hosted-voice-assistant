@@ -127,6 +127,13 @@ class GatewayConfig:
     financas_redirect_uri: str = os.getenv(
         "FINANCAS_REDIRECT_URI", "http://127.0.0.1:8765/callback"
     )
+    # A voz que o gateway gera para o cliente web (gateway/tts/voz.py). O
+    # aparelho nao usa isto: ele sintetiza sozinho. O nome e o de um modelo do
+    # Piper; o padrao e baixado na primeira frase, e uma voz propria entra
+    # copiando o .onnx e o .onnx.json para WEB_TTS_DIR. WEB_TTS_VOICE vazio
+    # desliga, e a pagina volta a usar a voz do navegador.
+    web_tts_voice: str = os.getenv("WEB_TTS_VOICE", "pt_BR-cadu-medium")
+    web_tts_dir: str = os.getenv("WEB_TTS_DIR", "gateway/data/vozes")
     stt_api_key: str | None = os.getenv("STT_API_KEY")
     tts_api_key: str | None = os.getenv("TTS_API_KEY")
 

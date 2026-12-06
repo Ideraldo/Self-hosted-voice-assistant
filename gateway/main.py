@@ -11,7 +11,10 @@ from dotenv import load_dotenv
 
 load_dotenv()  # before the config dataclasses read the environment
 
-from fastapi import FastAPI, WebSocket  # noqa: E402
+import hmac  # noqa: E402
+
+from fastapi import FastAPI, Header, HTTPException, Response, WebSocket  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
 from fastapi.responses import FileResponse  # noqa: E402
 
 from gateway.api.session import Session  # noqa: E402
@@ -22,6 +25,7 @@ from gateway.llm.base import LLMProvider  # noqa: E402
 from gateway.llm.fallback import FallbackProvider  # noqa: E402
 from gateway.llm.ollama import OllamaProvider  # noqa: E402
 from gateway.llm.openai_compat import OpenAICompatProvider  # noqa: E402
+from gateway.tts.voz import VozDoServidor, VozIndisponivel  # noqa: E402
 from gateway.tools import (  # noqa: E402
     Brave,
     DuckDuckGo,
@@ -195,6 +199,7 @@ async def health() -> dict[str, str]:
         "spotify": "on" if spotify is not None else "off",
         "busca": getattr(search, "nome", "off"),
         "leitura": "on" if leitor is not None else "off",
+        "voz_web": voz.nome if voz is not None else "off",
     }
 
 
@@ -212,6 +217,39 @@ async def cliente_web() -> FileResponse:
         # fala um protocolo que o gateway ja nao fala.
         headers={"Cache-Control": "no-store"},
     )
+
+
+voz = (
+    VozDoServidor(config.web_tts_voice, Path(config.web_tts_dir))
+    if config.web_tts_voice.strip()
+    else None
+)
+
+
+class Fala(BaseModel):
+    text: str
+
+
+@app.post("/tts", include_in_schema=False)
+async def falar(fala: Fala, x_device_token: str = Header(default="")) -> Response:
+    """Uma frase em WAV, para o cliente web tocar.
+
+    O token vai no cabecalho, e nao na URL: URL acaba em log de proxy e em
+    historico de navegador. E o mesmo DEVICE_TOKEN do WebSocket, porque quem
+    pode conversar pode ouvir a resposta.
+    """
+    if not hmac.compare_digest(x_device_token.encode(), config.device_token.encode()):
+        raise HTTPException(status_code=401, detail="token invalido")
+    if voz is None:
+        raise HTTPException(status_code=503, detail="voz do servidor desligada")
+    try:
+        audio = await voz.wav(fala.text)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except VozIndisponivel as exc:
+        # 503, e nao 500: a pagina le isto como "use a voz do navegador".
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 @app.websocket("/ws")

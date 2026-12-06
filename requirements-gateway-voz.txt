@@ -1,0 +1,6 @@
+# A voz gerada no servidor para o cliente web (gateway/tts/voz.py).
+#
+# Fica num arquivo proprio de proposito: e a unica dependencia do gateway que
+# carrega um modelo, e os testes nao precisam dela. A imagem instala; o CI de
+# testes, nao.
+piper-tts>=1.3,<2
