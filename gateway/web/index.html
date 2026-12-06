@@ -350,9 +350,10 @@ function depurar(texto) { if (DEBUG) avisar(texto, "", true); }
 // texto acaba de sair, mas o navegador ainda está lendo a resposta em voz alta.
 let estadoGateway = "idle";
 let ouvindo = false;
+let transcrevendo = false;
 function pintar() {
   const antes = corpo.dataset.state;
-  const agora = ouvindo ? "listening" : falante.ocupado() ? "speaking" : estadoGateway;
+  const agora = ouvindo ? "listening" : transcrevendo ? "thinking" : falante.ocupado() ? "speaking" : estadoGateway;
   corpo.dataset.state = agora;
   // Acabou de responder: fica contente um instante. É o que faz ele parecer
   // alguém que gostou de ajudar, e não um alto-falante que desligou.
@@ -597,7 +598,7 @@ const ESCUTA_MAXIMA_MS = 20000;
 // `abrirMicrofone` para o toque poder chamá-la.
 let concluirEscuta = null;
 
-function abrirMicrofone() {
+function ouvirPeloNavegador() {
   if (!Reconhecedor || ouvindo) return;
   if (falante.ocupado()) falante.calar();  // senão o microfone ouve a própria resposta
   const r = new Reconhecedor();
@@ -672,6 +673,145 @@ function abrirMicrofone() {
   pintar();
 }
 
+// ---------- o ouvido: gravar aqui, transcrever no servidor ----------
+
+// O caminho principal: a página grava a fala e o gateway transcreve (POST
+// /stt). O reconhecimento de voz do navegador fica de reserva. No iPhone ele
+// parava de funcionar depois que a página tocava a primeira resposta: o
+// segundo turno nunca chegava ao servidor.
+const gravador = {
+  disponivel: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder),
+  servidor: true,  // vira false no primeiro 503 ou 404 do /stt
+};
+const FALA_MINIMA_MS = 350;       // menos que isso é toque duplo, não fala
+const SEM_FALA_MS = 7000;         // abriu e ninguém falou
+const GRAVACAO_MAXIMA_MS = 20000;
+
+function abrirMicrofone() {
+  if (ouvindo || transcrevendo) return;
+  if (gravador.disponivel && gravador.servidor) return gravar();
+  if (!Reconhecedor) return avisar("este navegador não grava nem reconhece voz", "erro", true);
+  ouvirPeloNavegador();
+}
+
+async function gravar() {
+  ouvindo = true;  // já, para um segundo toque durante o pedido de permissão não abrir outra
+  pintar();
+  let fluxo;
+  try {
+    fluxo = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
+  } catch (erro) {
+    ouvindo = false;
+    pintar();
+    confuso();
+    return avisar("o navegador não liberou o microfone", "erro");
+  }
+
+  // O iPhone grava mp4; o Chrome, webm. O servidor lê os dois.
+  const tipo = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"]
+    .find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+  let gravacao;
+  try {
+    gravacao = new MediaRecorder(fluxo, tipo ? { mimeType: tipo } : undefined);
+  } catch (erro) {
+    fluxo.getTracks().forEach((t) => t.stop());
+    ouvindo = false;
+    gravador.disponivel = false;
+    pintar();
+    return abrirMicrofone();
+  }
+  const pedacos = [];
+  gravacao.ondataavailable = (e) => { if (e.data && e.data.size) pedacos.push(e.data); };
+
+  // Medidor de volume, para fechar sozinho quando a pessoa para de falar. Se
+  // ele não funcionar (há navegador que não deixa), o segundo toque e o teto
+  // de tempo continuam valendo.
+  const inicio = performance.now();
+  let contexto = null, medidor = null, falou = false, ultimoSom = inicio, piso = null;
+  const Contexto = window.AudioContext || window.webkitAudioContext;
+  if (Contexto) {
+    try {
+      contexto = new Contexto();
+      if (contexto.state === "suspended") contexto.resume().catch(() => {});
+      const analisador = contexto.createAnalyser();
+      analisador.fftSize = 1024;
+      contexto.createMediaStreamSource(fluxo).connect(analisador);
+      const amostras = new Uint8Array(analisador.fftSize);
+      medidor = setInterval(() => {
+        analisador.getByteTimeDomainData(amostras);
+        let soma = 0;
+        for (const v of amostras) { const d = (v - 128) / 128; soma += d * d; }
+        const volume = Math.sqrt(soma / amostras.length);
+        const agora = performance.now();
+        // O piso é o barulho do lugar, medido no primeiro terço de segundo e
+        // acompanhado devagar depois. Fala é o que passa bem acima dele: num
+        // lugar barulhento o limiar sobe junto, em vez de nunca fechar.
+        if (piso === null || agora - inicio < 300) piso = piso === null ? volume : Math.max(piso, volume);
+        else if (volume < piso) piso = piso * 0.9 + volume * 0.1;
+        const limiar = Math.max(0.025, piso * 2.2);
+        if (volume > limiar) { falou = true; ultimoSom = agora; }
+        if (falou && agora - ultimoSom > SILENCIO_MS) fechar();
+        else if (!falou && agora - inicio > SEM_FALA_MS) fechar();
+      }, 80);
+    } catch { contexto = null; }
+  }
+
+  let fechado = false;
+  const teto = setTimeout(() => fechar(), GRAVACAO_MAXIMA_MS);
+  function fechar() {
+    if (fechado) return;
+    fechado = true;
+    clearTimeout(teto);
+    clearInterval(medidor);
+    concluirEscuta = null;
+    const duracao = performance.now() - inicio;
+    gravacao.onstop = () => {
+      // Soltar o microfone antes de tocar a resposta: com ele aberto, o iPhone
+      // manda o som para o fone de ouvido do aparelho, baixinho.
+      fluxo.getTracks().forEach((t) => t.stop());
+      if (contexto) contexto.close().catch(() => {});
+      ouvindo = false;
+      calarAviso();
+      if (duracao < FALA_MINIMA_MS || !pedacos.length) { pintar(); return avisar("não ouvi nada; toque e fale de novo"); }
+      transcrever(new Blob(pedacos, { type: gravacao.mimeType || tipo || "audio/mp4" }));
+    };
+    try { gravacao.stop(); } catch { gravacao.onstop(); }
+  }
+
+  gravacao.start();
+  concluirEscuta = fechar;
+  depurar("gravando");
+  if (!DEBUG) avisar("toque de novo para enviar", "", true);
+  pintar();
+}
+
+async function transcrever(audio) {
+  transcrevendo = true;
+  pintar();
+  depurar("transcrevendo " + Math.round(audio.size / 1024) + " KB");
+  let texto = null;
+  try {
+    const r = await fetch("/stt", {
+      method: "POST",
+      headers: { "Content-Type": audio.type || "application/octet-stream", "X-Device-Token": token },
+      body: audio,
+    });
+    if (r.ok) texto = ((await r.json()).text || "").trim();
+    else {
+      if (r.status === 503 || r.status === 404) gravador.servidor = false;
+      depurar("ouvido do servidor: " + r.status);
+    }
+  } catch { depurar("ouvido do servidor: sem resposta"); }
+  transcrevendo = false;
+  pintar();
+  if (texto === null) { confuso(); return avisar("não consegui te ouvir agora; toque de novo", "erro"); }
+  if (!texto) return avisar("não ouvi nada; toque e fale de novo");
+  depurar("ouvi: " + texto);
+  enviar(texto);
+}
+
 // ---------- o toque: o único controle ----------
 
 // Não há palavra de ativação num navegador, então o toque faz o papel dela.
@@ -683,12 +823,12 @@ $("rosto").addEventListener("click", async () => {
   corpo.classList.add("toque");
   setTimeout(() => corpo.classList.remove("toque"), 140);
   manterTelaAcesa();
-  if (!ws || ws.readyState !== WebSocket.OPEN) return avisar("sem conexão com o servidor", "erro");
-  if (!Reconhecedor) return avisar("este navegador não reconhece voz; use o chrome ou o safari", "erro", true);
+  // Sem fio: refaz já e segue. A frase gravada espera a sessão abrir.
+  if (!ws || ws.readyState !== WebSocket.OPEN) reconectarJa();
   // Segundo toque: envia já o que foi ouvido, sem esperar o silêncio. Nada de
   // som aqui: o microfone está aberto.
   if (ouvindo) return concluirEscuta && concluirEscuta();
-  if (emTurno && !falante.ocupado()) return;  // ainda pensando: espera
+  if (transcrevendo || (emTurno && !falante.ocupado())) return;  // ainda pensando: espera
   falante.calar();
   // Só no primeiro toque: libera o som e espera ele terminar antes do
   // microfone. Dos seguintes em diante o microfone abre direto.
@@ -721,14 +861,18 @@ let recusado = false;
 
 function conectar() {
   if (!token) return pedirToken();
+  // Já há um fio de pé ou subindo: um segundo deixaria dois falando ao mesmo
+  // tempo com a página.
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   recusado = false;
   const esquema = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${esquema}://${location.host}/ws`);
+  const este = ws;
 
   ws.onopen = () => {
     // `local_tools: false`: este cliente não tem agendador nem alto-falante de
     // alarme, então o gateway não oferece timer e alarme ao modelo.
-    ws.send(JSON.stringify({
+    este.send(JSON.stringify({
       type: "session_start",
       device_id: "web-" + Math.random().toString(36).slice(2, 8),
       token,
@@ -743,10 +887,11 @@ function conectar() {
   };
 
   ws.onclose = () => {
+    if (ws !== este) return;  // um fio antigo fechando não derruba o novo
     // Apagar em vez de congelar, como o rosto do aparelho: um rosto parado no
     // "pensando" com o servidor morto parece que ainda vem resposta.
     corpo.dataset.conexao = "offline";
-    emTurno = false;
+    if (!pendente) emTurno = false;
     estadoGateway = "idle";
     pintar();
     if (recusado) return;  // token errado não se resolve tentando de novo
@@ -754,10 +899,12 @@ function conectar() {
     espera = Math.min(espera * 2, ESPERA_MAXIMA);
   };
 
-  ws.onerror = () => ws.close();
+  ws.onerror = () => { try { este.close(); } catch {} };
 }
 
 function receber(m) {
+  // Qualquer coisa que chegue prova que o fio está vivo e que a frase chegou.
+  if (pendente && m.type !== "error" && corpo.dataset.conexao === "online") { pendente = null; clearTimeout(vigia); }
   if (m.type === "state") {
     // O primeiro `state` é a resposta ao session_start: o token foi aceito.
     if (corpo.dataset.conexao !== "online") {
@@ -765,12 +912,14 @@ function receber(m) {
       espera = ESPERA_INICIAL;
       cofre.gravar(token);
       if (!tocou) avisar("toque para falar", "", true);
+      // Havia uma frase esperando a conexão voltar: manda agora.
+      if (pendente) { const p = pendente; emTurno = false; estadoGateway = m.value; return enviar(p.texto); }
     }
     estadoGateway = m.value;
     if (m.value === "idle") {
       emTurno = false;
       // O gateway fez uma pergunta: reabre o microfone quando a voz terminar.
-      if (m.expects_reply && Reconhecedor) falante.depois(abrirMicrofone);
+      if (m.expects_reply) falante.depois(abrirMicrofone);
     }
     pintar();
   } else if (m.type === "transcript") {
@@ -798,15 +947,63 @@ function receber(m) {
   }
 }
 
+// Uma frase que ainda não foi confirmada pelo gateway. Fica guardada para ser
+// mandada de novo se a conexão tiver morrido sem avisar.
+let pendente = null;
+let vigia = null;
+
+// No celular a conexão morre calada: a tela apaga, o sistema suspende a aba, e
+// o navegador segue achando que o fio está de pé. A frase é mandada num fio
+// morto e some. Então toda frase espera um sinal de vida do gateway (ele
+// responde com `state: thinking` na hora); se não vier, a página refaz a
+// conexão e manda de novo, uma vez.
+const SINAL_DE_VIDA_MS = 4000;
+
 function enviar(texto) {
-  if (!texto) return;
-  if (!ws || ws.readyState !== WebSocket.OPEN) return avisar("sem conexão com o servidor", "erro");
-  if (emTurno) return;
-  depurar("enviei: " + texto);
+  if (!texto || emTurno) return;
   if (falante.ocupado()) falante.calar();
   emTurno = true;
+  pendente = { texto, tentativas: (pendente && pendente.texto === texto ? pendente.tentativas : 0) + 1 };
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    depurar("sem fio; reconectando");
+    return reconectarJa();  // a frase vai assim que a sessão abrir
+  }
+  depurar("enviei: " + texto);
   ws.send(JSON.stringify({ type: "utterance", text: texto }));
+  clearTimeout(vigia);
+  vigia = setTimeout(() => {
+    if (!pendente) return;
+    if (pendente.tentativas >= 2) {
+      pendente = null;
+      emTurno = false;
+      confuso();
+      pintar();
+      return avisar("não consegui falar com o servidor; toque de novo", "erro");
+    }
+    depurar("servidor mudo; reconectando");
+    reconectarJa();
+  }, SINAL_DE_VIDA_MS);
 }
+
+// Larga o fio atual sem esperar ele fechar (um fio morto não fecha) e abre outro.
+function reconectarJa() {
+  const velho = ws;
+  ws = null;
+  if (velho) {
+    velho.onopen = velho.onmessage = velho.onclose = velho.onerror = null;
+    try { velho.close(); } catch {}
+  }
+  corpo.dataset.conexao = "offline";
+  espera = ESPERA_INICIAL;
+  conectar();
+}
+
+// Voltou para a aba (ou a tela acendeu): se o fio caiu enquanto ela dormia,
+// refaz agora, em vez de descobrir só na próxima frase.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !token || recusado) return;
+  if (!ws || ws.readyState !== WebSocket.OPEN) reconectarJa();
+});
 
 // ---------- o teclado de teste ----------
 

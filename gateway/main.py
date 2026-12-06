@@ -13,7 +13,7 @@ load_dotenv()  # before the config dataclasses read the environment
 
 import hmac  # noqa: E402
 
-from fastapi import FastAPI, Header, HTTPException, Response, WebSocket  # noqa: E402
+from fastapi import FastAPI, Header, HTTPException, Request, Response, WebSocket  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 from fastapi.responses import FileResponse  # noqa: E402
 
@@ -25,6 +25,7 @@ from gateway.llm.base import LLMProvider  # noqa: E402
 from gateway.llm.fallback import FallbackProvider  # noqa: E402
 from gateway.llm.ollama import OllamaProvider  # noqa: E402
 from gateway.llm.openai_compat import OpenAICompatProvider  # noqa: E402
+from gateway.stt.ouvido import AUDIO_MAX, OuvidoDoServidor, OuvidoIndisponivel  # noqa: E402
 from gateway.tts.voz import VozDoServidor, VozIndisponivel  # noqa: E402
 from gateway.tools import (  # noqa: E402
     Brave,
@@ -200,6 +201,7 @@ async def health() -> dict[str, str]:
         "busca": getattr(search, "nome", "off"),
         "leitura": "on" if leitor is not None else "off",
         "voz_web": voz.nome if voz is not None else "off",
+        "ouvido_web": ouvido.nome if ouvido is not None else "off",
     }
 
 
@@ -226,6 +228,40 @@ voz = (
 )
 
 
+ouvido = (
+    OuvidoDoServidor(config.web_stt_model, Path(config.web_stt_dir))
+    if config.web_stt_model.strip()
+    else None
+)
+
+
+def _exigir_token(recebido: str) -> None:
+    if not hmac.compare_digest(recebido.encode(), config.device_token.encode()):
+        raise HTTPException(status_code=401, detail="token invalido")
+
+
+@app.post("/stt", include_in_schema=False)
+async def ouvir(request: Request, x_device_token: str = Header(default="")) -> dict[str, str]:
+    """A fala gravada vira texto. O corpo do pedido e o arquivo de audio.
+
+    Devolve {"text": ""} quando nao havia fala: silencio nao e erro.
+    """
+    _exigir_token(x_device_token)
+    if ouvido is None:
+        raise HTTPException(status_code=503, detail="ouvido do servidor desligado")
+    # O tamanho e conferido antes de ler: um corpo enorme nao chega a memoria.
+    if int(request.headers.get("content-length") or 0) > AUDIO_MAX:
+        raise HTTPException(status_code=413, detail="audio grande demais")
+    audio = await request.body()
+    try:
+        return {"text": await ouvido.texto(audio)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except OuvidoIndisponivel as exc:
+        # 503, e nao 500: a pagina le isto como "use o reconhecimento do navegador".
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 class Fala(BaseModel):
     text: str
 
@@ -238,8 +274,7 @@ async def falar(fala: Fala, x_device_token: str = Header(default="")) -> Respons
     historico de navegador. E o mesmo DEVICE_TOKEN do WebSocket, porque quem
     pode conversar pode ouvir a resposta.
     """
-    if not hmac.compare_digest(x_device_token.encode(), config.device_token.encode()):
-        raise HTTPException(status_code=401, detail="token invalido")
+    _exigir_token(x_device_token)
     if voz is None:
         raise HTTPException(status_code=503, detail="voz do servidor desligada")
     try:

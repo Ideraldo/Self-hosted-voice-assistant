@@ -4,3 +4,6 @@
 # carrega um modelo, e os testes nao precisam dela. A imagem instala; o CI de
 # testes, nao.
 piper-tts>=1.3,<2
+# O ouvido no servidor (gateway/stt/ouvido.py): transcreve a fala que o cliente
+# web e o aparelho fino gravam.
+faster-whisper>=1.1,<2

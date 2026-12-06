@@ -41,13 +41,31 @@ que muda é onde a voz acontece e o que o cliente sabe fazer sozinho.
 
 | | Aparelho (`device/`) | Cliente web |
 |---|---|---|
-| Ouvir | Whisper local | o reconhecimento de voz do navegador |
+| Ouvir | Whisper local | a página grava e o gateway transcreve (`POST /stt`); o reconhecimento do navegador fica de reserva |
 | Falar | Piper local, com a voz treinada | Piper no gateway (`POST /tts`); a voz do navegador fica de reserva |
 | Timer e alarme | locais, funcionam sem rede | não tem |
 | Hora, sem rede | nível 0, por regex | não tem |
 | Wake word | sim | não: é toque no rosto |
 
-**A voz passa pelo navegador, e isso é uma exceção à D2.** No Chrome o
+**Quem ouve também é o gateway.** A primeira versão usava o reconhecimento de
+voz do navegador. No Safari do iPhone ele funcionava no primeiro turno e
+morria depois que a página tocava a resposta: a segunda frase nunca chegava ao
+servidor. Agora a página só grava (mp4 no iPhone, webm no Chrome), fecha a
+gravação quando a pessoa para de falar ou toca de novo, e manda o arquivo; o
+gateway transcreve com o faster-whisper. O microfone é solto antes de a
+resposta tocar, porque com ele aberto o iPhone manda o som para o fone do
+aparelho. `WEB_STT_MODEL` escolhe o tamanho do modelo; vazio desliga e a página
+volta ao navegador. O `/health` mostra o modelo em `ouvido_web`.
+
+É o mesmo caminho que o aparelho pequeno (o da caixinha) vai usar: gravar,
+mandar, tocar o que volta.
+
+**A conexão se refaz sozinha.** No celular o WebSocket morre calado quando a
+tela apaga ou a aba é suspensa. Toda frase espera um sinal de vida do gateway;
+se não vier em 4 s, a página refaz a conexão e manda a frase de novo, uma vez.
+
+**O texto abaixo vale para a reserva.** A voz passa pelo navegador, e isso é
+uma exceção à D2. No Chrome o
 reconhecimento manda o áudio para o serviço do Google; no Safari, para o da
 Apple. É de graça, não pede nada da VPS e resolve o celular hoje, mas não é o
 "só offline" do aparelho. Onde o navegador não tem reconhecimento (Firefox, por

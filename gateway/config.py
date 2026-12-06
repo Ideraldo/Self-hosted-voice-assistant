@@ -134,6 +134,12 @@ class GatewayConfig:
     # desliga, e a pagina volta a usar a voz do navegador.
     web_tts_voice: str = os.getenv("WEB_TTS_VOICE", "pt_BR-cadu-medium")
     web_tts_dir: str = os.getenv("WEB_TTS_DIR", "gateway/data/vozes")
+    # O ouvido no servidor (gateway/stt/ouvido.py): o cliente web grava a fala
+    # e o gateway transcreve. O nome e um tamanho do faster-whisper (base,
+    # small, ...); o modelo e baixado na primeira fala. Vazio desliga, e a
+    # pagina volta ao reconhecimento de voz do navegador.
+    web_stt_model: str = os.getenv("WEB_STT_MODEL", "small")
+    web_stt_dir: str = os.getenv("WEB_STT_DIR", "gateway/data/modelos")
     stt_api_key: str | None = os.getenv("STT_API_KEY")
     tts_api_key: str | None = os.getenv("TTS_API_KEY")
 
