@@ -347,6 +347,10 @@ let reconhecedor = null;
 const SILENCIO_MS = 1600;
 const ESCUTA_MAXIMA_MS = 20000;
 
+// Fecha a escuta em curso e envia o que foi ouvido. Existe fora do
+// `abrirMicrofone` para o toque poder chamá-la.
+let concluirEscuta = null;
+
 function abrirMicrofone() {
   if (!Reconhecedor || ouvindo) return;
   if (falante.ocupado()) falante.calar();  // senão o microfone ouve a própria resposta
@@ -360,19 +364,48 @@ function abrirMicrofone() {
   let ouvido = "";
   let calado = null;
   let houveErro = false;
-  const teto = setTimeout(() => { try { r.stop(); } catch {} }, ESCUTA_MAXIMA_MS);
+  let fechado = false;
+
+  // Um caminho só para fechar, venha de onde vier: o toque, o silêncio, o teto
+  // ou o próprio navegador. A frase é enviada daqui, na hora, sem esperar o
+  // navegador confirmar que parou de ouvir. Em lugar barulhento ele demora, ou
+  // nem para, e era isso que deixava o aparelho preso no "ouvindo".
+  const fechar = () => {
+    if (fechado) return;
+    fechado = true;
+    clearTimeout(calado);
+    clearTimeout(teto);
+    concluirEscuta = null;
+    ouvindo = false;
+    reconhecedor = null;
+    try { r.abort(); } catch {}
+    calarAviso();
+    pintar();
+    if (ouvido) return enviar(ouvido);
+    // Fechar sem texto e sem erro também precisa aparecer: em silêncio, parece
+    // que o aparelho ignorou a pessoa.
+    if (!houveErro) avisar("não ouvi nada; toque e fale de novo");
+  };
+  const teto = setTimeout(fechar, ESCUTA_MAXIMA_MS);
 
   r.onaudiostart = () => depurar("microfone aberto");
   r.onspeechstart = () => depurar("ouvindo fala");
   r.onresult = (e) => {
+    if (fechado) return;
     let texto = "";
     for (let i = 0; i < e.results.length; i++) texto += e.results[i][0].transcript;
-    ouvido = texto.trim();
+    texto = texto.trim();
+    // O relógio do silêncio só volta ao zero quando o texto muda. Barulho de
+    // fundo gera eventos sem palavra nova, e contar esses eventos como fala
+    // fazia a escuta nunca terminar.
+    if (texto === ouvido) return;
+    ouvido = texto;
     depurar("ouvi: " + ouvido);
     clearTimeout(calado);
-    if (ouvido) calado = setTimeout(() => { try { r.stop(); } catch {} }, SILENCIO_MS);
+    if (ouvido) calado = setTimeout(fechar, SILENCIO_MS);
   };
   r.onerror = (e) => {
+    if (fechado) return;  // o `abort()` do fechar chega aqui como erro
     houveErro = true;
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
       confuso();
@@ -384,28 +417,20 @@ function abrirMicrofone() {
       avisar("o microfone falhou: " + e.error, "erro");
     }
   };
-  r.onend = () => {
-    clearTimeout(calado);
-    clearTimeout(teto);
-    ouvindo = false;
-    reconhecedor = null;
-    pintar();
-    if (ouvido) return enviar(ouvido);
-    // Fechar sem texto e sem erro também precisa aparecer: em silêncio, parece
-    // que o aparelho ignorou a pessoa.
-    if (!houveErro) avisar("não ouvi nada; toque e fale de novo");
-  };
+  r.onend = fechar;
   try { r.start(); } catch (erro) { clearTimeout(teto); avisar("o microfone não abriu: " + erro.message, "erro"); return; }
   reconhecedor = r;
+  concluirEscuta = fechar;
   ouvindo = true;
-  calarAviso();
+  if (!DEBUG) avisar("toque de novo para enviar", "", true);
   pintar();
 }
 
 // ---------- o toque: o único controle ----------
 
 // Não há palavra de ativação num navegador, então o toque faz o papel dela.
-// Tocar com ele falando interrompe a fala e já abre o microfone.
+// Tocar com ele falando interrompe a fala e já abre o microfone; tocar com ele
+// ouvindo encerra a escuta e envia a frase na hora.
 let tocou = false;
 $("rosto").addEventListener("click", () => {
   tocou = true;
@@ -416,7 +441,8 @@ $("rosto").addEventListener("click", () => {
   manterTelaAcesa();
   if (!ws || ws.readyState !== WebSocket.OPEN) return avisar("sem conexão com o servidor", "erro");
   if (!Reconhecedor) return avisar("este navegador não reconhece voz; use o chrome ou o safari", "erro", true);
-  if (ouvindo) return reconhecedor.stop();
+  // Segundo toque: envia já o que foi ouvido, sem esperar o silêncio.
+  if (ouvindo) return concluirEscuta && concluirEscuta();
   if (emTurno && !falante.ocupado()) return;  // ainda pensando: espera
   abrirMicrofone();
 });

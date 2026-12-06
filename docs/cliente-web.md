@@ -16,7 +16,9 @@ aparelho. Ele fica guardado só naquele navegador; abrir `/app?sair` o apaga.
 Como usar:
 
 - **Tocar no rosto** abre o microfone (a antena acende). Parou de falar, ele
-  envia sozinho.
+  envia sozinho depois de 1,6 s sem palavra nova.
+- **Tocar de novo enquanto ele ouve** envia na hora o que já foi ouvido. É a
+  saída para lugar barulhento, onde o silêncio não chega.
 - **Tocar enquanto ele fala** interrompe a resposta e já abre o microfone.
 - Quando o gateway faz uma pergunta ("Qual eu cancelo?"), o microfone reabre
   sozinho depois da fala.
