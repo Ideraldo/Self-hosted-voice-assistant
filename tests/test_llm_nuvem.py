@@ -585,7 +585,7 @@ def test_nuvem_sem_endereco_falha_na_subida_e_nao_no_primeiro_turno():
     with pytest.raises(ValueError, match="LLM_BASE_URL"):
         build_llm(_config(provider="openai-compat"), None)
     with pytest.raises(ValueError, match="unknown"):
-        build_llm(_config(provider="anthropic"), None)
+        build_llm(_config(provider="inventado"), None)
 
 
 # --- de ponta a ponta, pela sessão ------------------------------------------

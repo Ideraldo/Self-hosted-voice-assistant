@@ -144,6 +144,12 @@ O conjunto de teste com voz real fica sempre fora do treino.
 
 Na VPS não há Ollama: sem o A2, o gateway sobe lá sem modelo.
 
+**06/12/2026:** o A2 ganhou o cliente nativo da Anthropic e o A3 está escrito
+(`lab/run_llm.py`, 20 frases, ferramentas reais). Os candidatos são os modelos
+de entrada de cada provedor, que custam poucos dólares por mês nesse volume; a
+Kimi saiu da lista porque não tem mais modelo barato para conta nova. Falta
+rodar a bancada com as chaves.
+
 **06/12/2026:** do B1 já existem o compose de produção
 (`gateway/docker-compose.prod.yml`, com Caddy na frente), a recusa de token
 fraco em modo exposto e o passo a passo em [deploy-vps.md](deploy-vps.md), com

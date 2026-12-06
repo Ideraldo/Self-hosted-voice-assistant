@@ -118,12 +118,19 @@ significa o aparelho **falar** "Okay, the user is asking..." em voz alta.
 
 ### Trocar de modelo é trocar o `.env`
 
-O gateway fala com dois tipos de provedor, escolhidos por `LLM_PROVIDER`:
+O gateway fala com três tipos de provedor, escolhidos por `LLM_PROVIDER`:
 
 | Valor | O que alcança |
 |---|---|
 | `ollama` (padrão) | o Ollama local, como sempre |
 | `openai-compat` | qualquer API no formato Chat Completions: OpenAI, Gemini, Groq, DeepSeek, Mistral, OpenRouter, e o próprio Ollama em `/v1` |
+| `anthropic` | os modelos Claude, pelo formato nativo da Anthropic (`gateway/llm/anthropic.py`) |
+
+O `anthropic` existe à parte porque o endpoint compatível da Anthropic não tem
+cache de prompt e ignora o esforço de raciocínio. No nativo, o prompt de sistema
+e as ferramentas (iguais em todo turno) vão marcados para cache, e
+`LLM_REASONING_EFFORT` vira `output_config.effort`. Bastam `LLM_API_KEY` e
+`LLM_MODEL`; o raciocínio que o modelo devolver nunca vira fala.
 
 Para o segundo bastam `LLM_BASE_URL`, `LLM_API_KEY` e `LLM_MODEL`. O cliente é
 `httpx` puro, sem SDK ([D15](decisions.md)). `LLM_REASONING_EFFORT`,
@@ -150,6 +157,12 @@ provedor já fechou. Nunca se repete depois de algo dito, e ferramenta nunca é
 reexecutada. O limite de `LLM_FIRST_DELTA_TIMEOUT` só existe com reserva: sem
 ele, um provedor que não responde segura o turno até `LLM_TIMEOUT`, então vale
 baixar esse valor na VPS.
+
+**A bancada.** `python -m lab.run_llm --modelo anthropic:ID --modelo openai:ID`
+roda 20 frases de uso real contra cada modelo, com o prompt e as ferramentas do
+gateway, e devolve acerto de ferramenta, acerto de argumentos e o tempo até a
+primeira resposta. As chaves vêm do ambiente (`ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, ...). É ela que escolhe o modelo.
 
 **Nada disso rodou contra um provedor de verdade.** Os 38 testes usam um
 servidor falso, e os detalhes de cada API — o que o Gemini exige de volta numa

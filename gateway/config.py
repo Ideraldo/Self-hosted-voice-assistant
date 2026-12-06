@@ -12,7 +12,7 @@ from typing import Any
 class LLMConfig:
     """Um provedor de LLM: o principal (`LLM_*`) ou o reserva (`LLM_FALLBACK_*`)."""
 
-    provider: str  # "ollama" | "openai-compat"
+    provider: str  # "ollama" | "openai-compat" | "anthropic"
     model: str
     # Para `ollama`, vazio cai em OLLAMA_URL. Para `openai-compat` e obrigatorio
     # e vai ate o `/v1` (ou equivalente): o cliente so acrescenta

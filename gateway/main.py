@@ -14,6 +14,8 @@ from fastapi import FastAPI, WebSocket  # noqa: E402
 
 from gateway.api.session import Session  # noqa: E402
 from gateway.config import LLMConfig, checar_token, config  # noqa: E402
+from gateway.llm.anthropic import BASE_URL as ANTHROPIC_URL  # noqa: E402
+from gateway.llm.anthropic import AnthropicProvider  # noqa: E402
 from gateway.llm.base import LLMProvider  # noqa: E402
 from gateway.llm.fallback import FallbackProvider  # noqa: E402
 from gateway.llm.ollama import OllamaProvider  # noqa: E402
@@ -46,7 +48,8 @@ def descrever_llm(c: LLMConfig) -> str:
     """
     if c.provider == "ollama":
         return f"ollama:{c.model}"
-    return f"{c.provider}:{c.model}@{urlsplit(c.base_url or '').hostname}"
+    padrao = ANTHROPIC_URL if c.provider == "anthropic" else ""
+    return f"{c.provider}:{c.model}@{urlsplit(c.base_url or padrao).hostname}"
 
 
 def _um_llm(c: LLMConfig) -> LLMProvider:
@@ -66,6 +69,18 @@ def _um_llm(c: LLMConfig) -> LLMProvider:
             api_key=c.api_key,
             timeout=config.llm_timeout,
             reasoning_effort=c.reasoning_effort,
+            temperature=c.temperature,
+            extra_body=c.extra_body,
+        )
+    if c.provider == "anthropic":
+        if not c.api_key:
+            raise ValueError("LLM_PROVIDER=anthropic precisa de LLM_API_KEY")
+        return AnthropicProvider(
+            model=c.model,
+            api_key=c.api_key,
+            base_url=c.base_url,
+            timeout=config.llm_timeout,
+            effort=c.reasoning_effort,
             temperature=c.temperature,
             extra_body=c.extra_body,
         )
