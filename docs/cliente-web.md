@@ -1,8 +1,9 @@
 # O cliente web
 
-Uma página que faz as vezes do aparelho enquanto o aparelho não existe: abre no
-celular ou no PC, conversa por texto ou por voz, e mostra o mesmo robozinho do
-rosto. O gateway a serve em `/app`.
+Uma página que faz as vezes do aparelho enquanto o aparelho não existe. Abre no
+celular ou no PC e se comporta como uma Alexa com rosto: a tela inteira é o
+robozinho, toca-se nele para falar, e a resposta vem por voz. Nada da conversa
+aparece escrito. O gateway a serve em `/app`.
 
 ```
 http://localhost:8000/app                      # com o gateway rodando no PC
@@ -10,7 +11,20 @@ https://ideraldinho.ideraldo.com/app           # na VPS
 ```
 
 Na primeira vez ela pede o token: é o `DEVICE_TOKEN` do gateway, o mesmo do
-aparelho. Ele fica guardado só naquele navegador; "trocar token" o apaga.
+aparelho. Ele fica guardado só naquele navegador; abrir `/app?sair` o apaga.
+
+Como usar:
+
+- **Tocar no rosto** abre o microfone (a antena acende). Parou de falar, ele
+  envia sozinho.
+- **Tocar enquanto ele fala** interrompe a resposta e já abre o microfone.
+- Quando o gateway faz uma pergunta ("Qual eu cancelo?"), o microfone reabre
+  sozinho depois da fala.
+- A única coisa escrita é uma linha de aviso que aparece e some: "toque para
+  falar", microfone negado, erro do servidor.
+- Onde o navegador deixa, a tela fica acesa enquanto a página está aberta.
+- `/app?teclado` mostra um campo de texto. É ferramenta de teste, não parte do
+  aparelho.
 
 No celular, "Adicionar à tela inicial" deixa a página com cara de aplicativo.
 
@@ -27,13 +41,13 @@ que muda é onde a voz acontece e o que o cliente sabe fazer sozinho.
 | Falar | Piper, com a voz treinada | a voz de síntese do navegador |
 | Timer e alarme | locais, funcionam sem rede | não tem |
 | Hora, sem rede | nível 0, por regex | não tem |
-| Wake word | sim | não: é toque no microfone |
+| Wake word | sim | não: é toque no rosto |
 
 **A voz passa pelo navegador, e isso é uma exceção à D2.** No Chrome o
 reconhecimento manda o áudio para o serviço do Google; no Safari, para o da
 Apple. É de graça, não pede nada da VPS e resolve o celular hoje, mas não é o
 "só offline" do aparelho. Onde o navegador não tem reconhecimento (Firefox, por
-exemplo) o microfone some e sobra o teclado, que funciona em qualquer lugar.
+exemplo) a página avisa e só o `?teclado` funciona.
 
 **Sem timer nem alarme.** A página manda `local_tools: false` no
 `session_start`, e o gateway deixa de oferecer essas ferramentas ao modelo
@@ -46,9 +60,10 @@ gateway. Aqui chega, e o modelo não tem relógio. Fica para quando incomodar.
 
 ## O que foi conferido, e o que não foi
 
-Conferido num Chrome de verdade, contra o gateway rodando com um modelo falso:
-token recusado, token aceito e guardado, envio por texto, resposta na tela,
-reconexão depois de recarregar.
+Conferido num Chrome de verdade, contra o gateway rodando com um modelo falso e
+com microfone e voz simulados: token recusado, token aceito e guardado, toque,
+rosto ouvindo, frase enviada, resposta falada frase a frase, rosto de volta ao
+repouso, e nenhum texto da conversa na tela.
 
-Não conferido: microfone e voz, que precisam de um celular e de um ouvido; e o
-Safari do iPhone, onde a síntese de voz tem regras próprias.
+Não conferido: o microfone e a voz de verdade, que precisam de um celular e de
+um ouvido; e o Safari do iPhone, onde a síntese de voz tem regras próprias.

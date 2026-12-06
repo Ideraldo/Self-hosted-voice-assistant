@@ -14,15 +14,16 @@
   manda `session_start` com o token e depois uma `utterance` por frase. A
   diferença é onde a voz acontece. No aparelho, Whisper e Piper rodam
   localmente (D1). Aqui quem ouve e quem fala é o navegador, pelas APIs de voz
-  dele; onde elas não existem, sobra o teclado, que funciona em qualquer lugar.
+  dele.
+
+  A tela é só o rosto, como no aparelho: nada de conversa escrita. Toca-se no
+  rosto para falar, e a resposta vem por voz.
 
   Um arquivo só, sem dependência e sem build: o gateway o serve em /app.
 -->
 <style>
   :root {
     --fundo: #05070c;
-    --painel: #0c1119;
-    --borda: #1a2433;
     --corpo: #38e0ff;
     --visor: #071018;
     --olho: #eafcff;
@@ -32,44 +33,27 @@
     --erro: #ff7a7a;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { height: 100%; }
+  html, body { height: 100%; overflow: hidden; }
   body {
     background: var(--fundo);
     color: var(--texto);
     font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    display: flex;
-    flex-direction: column;
-    max-width: 640px;
-    margin: 0 auto;
-    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    user-select: none;
+    -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
 
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px 16px 0;
-    color: var(--apagado);
-    font: 12px/1 ui-monospace, Consolas, monospace;
-    letter-spacing: .14em;
-    text-transform: uppercase;
+  /* ---------- o rosto: a tela inteira, e o único botão ---------- */
+  #rosto {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    background: none; border: 0; cursor: pointer;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   }
-  header button {
-    background: none; border: 0; color: inherit; font: inherit;
-    letter-spacing: inherit; text-transform: inherit; padding: 8px 0; cursor: pointer;
-  }
-  header button:hover { color: var(--texto); }
-  #situacao::before {
-    content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px;
-    background: var(--apagado);
-  }
-  [data-conexao="online"] #situacao::before { background: var(--corpo); }
-
-  /* ---------- o rosto: o mesmo robozinho do aparelho ---------- */
-  .palco { flex: 0 0 auto; display: flex; justify-content: center; padding: 6px 0 2px; }
+  #rosto:focus-visible { outline: 2px solid var(--corpo); outline-offset: -6px; }
   .face {
-    width: min(58vw, 250px);
+    width: min(92vw, calc(88vh * 32 / 24));
     filter: drop-shadow(0 0 1.2px rgba(56, 224, 255, .55));
     transition: opacity 400ms ease;
   }
@@ -77,7 +61,8 @@
   .visor, .barra { fill: var(--visor); }
   .lampada-acesa { fill: var(--aceso); opacity: 0; transition: opacity 180ms; }
   .olho rect { fill: var(--olho); }
-  .bicho, .olhar, .olho-normal, .barra { transform-box: fill-box; transform-origin: center; }
+  .bicho, .tilt, .olhar, .olho-normal, .barra { transform-box: fill-box; transform-origin: center; }
+  .tilt { transition: transform 380ms cubic-bezier(.22, 1, .36, 1); }
   .olho-normal { transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
   .barra { transition: transform 200ms, opacity 200ms; }
 
@@ -97,6 +82,11 @@
   [data-state="speaking"] .barra--2 { animation-duration: 330ms; animation-delay: 60ms; }
   [data-state="speaking"] .barra--3 { animation-duration: 390ms; animation-delay: 120ms; }
   [data-state="speaking"] .barra--4 { animation-duration: 300ms; animation-delay: 30ms; }
+
+  /* Algo deu errado: a cabeça inclina e um olho fecha pela metade. */
+  [data-emotion="confused"] .tilt { transform: rotate(5deg); }
+  [data-emotion="confused"] .olho--dir .olho-normal { transform: scaleY(.5) translateY(50%); animation: none; }
+
   [data-conexao="offline"] .face { opacity: .15; }
   [data-conexao="offline"] .bicho, [data-conexao="offline"] .olho-normal { animation: none; }
 
@@ -113,91 +103,82 @@
     .bicho, .olhar, .olho-normal, .barra, .lampada-acesa { animation: none !important; }
   }
 
-  /* ---------- a conversa ---------- */
-  #conversa {
-    flex: 1 1 auto; overflow-y: auto; padding: 8px 16px 12px;
-    display: flex; flex-direction: column; gap: 8px;
+  /* ---------- o aviso: uma linha que aparece e some ---------- */
+  /* Não é legenda da conversa. Só diz o que a voz não consegue dizer: que é
+     para tocar, que o microfone foi negado, que a conexão caiu. */
+  #aviso {
+    position: fixed; left: 0; right: 0; bottom: calc(4vh + env(safe-area-inset-bottom));
+    text-align: center; padding: 0 20px; pointer-events: none;
+    color: var(--apagado); font: 13px/1.4 ui-monospace, Consolas, monospace;
+    letter-spacing: .12em; text-transform: uppercase;
+    opacity: 0; transition: opacity 400ms;
   }
-  .fala { max-width: 86%; padding: 9px 13px; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .fala--eu { align-self: flex-end; background: #10283a; }
-  .fala--ele { align-self: flex-start; background: var(--painel); border: 1px solid var(--borda); }
-  .fala--aviso { align-self: center; color: var(--apagado); font-size: 13px; text-align: center; }
-  .fala--erro { align-self: center; color: var(--erro); font-size: 13px; text-align: center; }
+  #aviso[data-visivel="1"] { opacity: 1; }
+  #aviso[data-tipo="erro"] { color: var(--erro); }
 
-  /* ---------- a barra de baixo ---------- */
+  /* O teclado só existe com ?teclado na URL: é ferramenta de teste, não
+     parte do aparelho. */
   form#barra {
-    flex: 0 0 auto; display: flex; gap: 8px; padding: 10px 12px 14px;
-    border-top: 1px solid var(--borda); background: var(--fundo);
+    position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px;
+    padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); background: var(--fundo);
   }
   input[type="text"], input[type="password"] {
-    flex: 1 1 auto; min-width: 0; background: var(--painel); color: var(--texto);
-    border: 1px solid var(--borda); border-radius: 4px; padding: 12px 13px; font: inherit;
+    flex: 1 1 auto; min-width: 0; background: #0c1119; color: var(--texto);
+    border: 1px solid #1a2433; border-radius: 4px; padding: 12px 13px; font: inherit;
+    user-select: text; -webkit-user-select: text;
   }
-  input:focus-visible, button:focus-visible { outline: 2px solid var(--corpo); outline-offset: 1px; }
+  input:focus-visible, .botao:focus-visible { outline: 2px solid var(--corpo); outline-offset: 1px; }
   .botao {
-    flex: 0 0 auto; min-width: 48px; height: 48px; padding: 0 14px;
-    background: var(--painel); color: var(--texto); border: 1px solid var(--borda);
-    border-radius: 4px; font: inherit; cursor: pointer;
+    flex: 0 0 auto; height: 48px; padding: 0 16px; border-radius: 4px; font: inherit;
+    font-weight: 600; cursor: pointer;
+    background: var(--corpo); color: #04222b; border: 1px solid var(--corpo);
   }
-  .botao:disabled { opacity: .4; cursor: default; }
-  .botao--principal { background: var(--corpo); color: #04222b; border-color: var(--corpo); font-weight: 600; }
-  #mic[aria-pressed="true"] { background: var(--aceso); color: #2b2200; border-color: var(--aceso); }
-  #mic svg { display: block; width: 20px; height: 20px; margin: 0 auto; fill: currentColor; }
   [hidden] { display: none !important; }
 
-  /* ---------- a entrada do token ---------- */
+  /* ---------- a entrada do token, só na primeira vez ---------- */
   #porta {
-    position: fixed; inset: 0; background: rgba(5, 7, 12, .94);
+    position: fixed; inset: 0; background: var(--fundo);
     display: flex; align-items: center; justify-content: center; padding: 20px;
   }
   #porta form { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 12px; }
   #porta h1 { font-size: 20px; font-weight: 600; }
   #porta p { color: var(--apagado); font-size: 14px; }
   #porta .linha { display: flex; gap: 8px; }
+  #porta-erro { color: var(--erro); }
 </style>
 </head>
-<body data-state="idle" data-conexao="offline">
+<body data-state="idle" data-emotion="neutral" data-conexao="offline">
 
-<header>
-  <span id="situacao">desconectado</span>
-  <span>
-    <button type="button" id="voz" aria-pressed="true">voz ligada</button>
-    &nbsp;·&nbsp;
-    <button type="button" id="sair">trocar token</button>
-  </span>
-</header>
-
-<div class="palco">
+<button type="button" id="rosto" aria-label="Falar com o Ideraldinho">
   <svg class="face" viewBox="0 0 32 24" shape-rendering="crispEdges" aria-hidden="true">
     <g class="bicho">
-      <rect class="corpo" x="15" y="3" width="2" height="3" />
-      <rect class="lampada" x="14" y="1" width="4" height="2" />
-      <rect class="lampada-acesa" x="14" y="1" width="4" height="2" />
-      <rect class="corpo" x="7" y="6" width="18" height="14" />
-      <rect class="corpo" x="6" y="7" width="20" height="12" />
-      <rect class="visor" x="8" y="9" width="16" height="6" />
-      <g class="olhar">
-        <g class="olho"><rect class="olho-normal" x="10" y="10" width="3" height="4" /></g>
-        <g class="olho"><rect class="olho-normal" x="19" y="10" width="3" height="4" /></g>
+      <g class="tilt">
+        <rect class="corpo" x="15" y="3" width="2" height="3" />
+        <rect class="lampada" x="14" y="1" width="4" height="2" />
+        <rect class="lampada-acesa" x="14" y="1" width="4" height="2" />
+        <rect class="corpo" x="7" y="6" width="18" height="14" />
+        <rect class="corpo" x="6" y="7" width="20" height="12" />
+        <rect class="visor" x="8" y="9" width="16" height="6" />
+        <g class="olhar">
+          <g class="olho olho--esq"><rect class="olho-normal" x="10" y="10" width="3" height="4" /></g>
+          <g class="olho olho--dir"><rect class="olho-normal" x="19" y="10" width="3" height="4" /></g>
+        </g>
+        <rect class="barra barra--1" x="11" y="17" width="1" height="1" />
+        <rect class="barra barra--2" x="14" y="17" width="1" height="1" />
+        <rect class="barra barra--3" x="17" y="17" width="1" height="1" />
+        <rect class="barra barra--4" x="20" y="17" width="1" height="1" />
       </g>
-      <rect class="barra barra--1" x="11" y="17" width="1" height="1" />
-      <rect class="barra barra--2" x="14" y="17" width="1" height="1" />
-      <rect class="barra barra--3" x="17" y="17" width="1" height="1" />
-      <rect class="barra barra--4" x="20" y="17" width="1" height="1" />
       <rect class="corpo" x="10" y="20" width="3" height="2" />
       <rect class="corpo" x="19" y="20" width="3" height="2" />
     </g>
   </svg>
-</div>
+</button>
 
-<main id="conversa" aria-live="polite"></main>
+<p id="aviso" role="status"></p>
 
-<form id="barra" autocomplete="off">
-  <button type="button" class="botao" id="mic" aria-pressed="false" aria-label="Falar" hidden>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12h-2z"/></svg>
-  </button>
-  <input type="text" id="frase" placeholder="Escreva ou toque no microfone" aria-label="Mensagem" enterkeyhint="send">
-  <button type="submit" class="botao botao--principal" id="enviar" disabled>Enviar</button>
+<form id="barra" autocomplete="off" hidden>
+  <input type="text" id="frase" placeholder="Escreva (modo de teste)" aria-label="Mensagem" enterkeyhint="send">
+  <button type="submit" class="botao">Enviar</button>
 </form>
 
 <div id="porta" hidden>
@@ -206,9 +187,9 @@
     <p>Cole o token do aparelho (o <code>DEVICE_TOKEN</code> do gateway). Ele fica guardado só neste navegador.</p>
     <div class="linha">
       <input type="password" id="token" aria-label="Token" autocomplete="off" required>
-      <button type="submit" class="botao botao--principal">Entrar</button>
+      <button type="submit" class="botao">Entrar</button>
     </div>
-    <p id="porta-erro" class="fala--erro" hidden></p>
+    <p id="porta-erro" hidden></p>
   </form>
 </div>
 
@@ -217,8 +198,7 @@
 
 const $ = (id) => document.getElementById(id);
 const corpo = document.body;
-const conversa = $("conversa");
-const campo = $("frase");
+const parametros = new URLSearchParams(location.search);
 
 // ---------- o token: guardado neste navegador, e só nele ----------
 
@@ -229,18 +209,22 @@ const cofre = {
   gravar(v) { try { localStorage.setItem("ideraldinho.token", v); } catch {} },
   apagar() { try { localStorage.removeItem("ideraldinho.token"); } catch {} },
 };
+// `?sair` esquece o token: sem tela de configuração, é o jeito de trocá-lo.
+if (parametros.has("sair")) cofre.apagar();
 let token = cofre.ler();
 
-// ---------- a conversa na tela ----------
+// ---------- o aviso ----------
 
-function fala(texto, tipo) {
-  const p = document.createElement("p");
-  p.className = "fala fala--" + tipo;
-  p.textContent = texto;  // textContent: o que vem do modelo nunca vira HTML
-  conversa.appendChild(p);
-  conversa.scrollTop = conversa.scrollHeight;
-  return p;
+let avisoTimer = null;
+function avisar(texto, tipo, fica) {
+  const a = $("aviso");
+  a.textContent = texto;
+  a.dataset.tipo = tipo || "";
+  a.dataset.visivel = "1";
+  clearTimeout(avisoTimer);
+  if (!fica) avisoTimer = setTimeout(() => { a.dataset.visivel = "0"; }, 4000);
 }
+function calarAviso() { clearTimeout(avisoTimer); $("aviso").dataset.visivel = "0"; }
 
 // ---------- o rosto ----------
 
@@ -253,10 +237,16 @@ function pintar() {
   corpo.dataset.state = ouvindo ? "listening" : falante.ocupado() ? "speaking" : estadoGateway;
 }
 
+let emocaoTimer = null;
+function confuso() {
+  corpo.dataset.emotion = "confused";
+  clearTimeout(emocaoTimer);
+  emocaoTimer = setTimeout(() => { corpo.dataset.emotion = "neutral"; }, 3000);
+}
+
 // ---------- a voz de saída ----------
 
 const falante = {
-  ligado: true,
   pendentes: 0,
   aoCalar: null,
   disponivel: "speechSynthesis" in window,
@@ -266,7 +256,7 @@ const falante = {
     return vozes.find((v) => v.lang === "pt-BR") || vozes.find((v) => v.lang.startsWith("pt")) || null;
   },
   dizer(texto) {
-    if (!this.disponivel || !this.ligado) return;
+    if (!this.disponivel) return;
     const u = new SpeechSynthesisUtterance(texto);
     u.lang = "pt-BR";
     const voz = this.voz();
@@ -301,14 +291,6 @@ const falante = {
   depois(f) { if (this.ocupado()) this.aoCalar = f; else f(); },
 };
 
-$("voz").addEventListener("click", () => {
-  falante.ligado = !falante.ligado;
-  if (!falante.ligado) falante.calar();
-  $("voz").textContent = falante.ligado ? "voz ligada" : "voz desligada";
-  $("voz").setAttribute("aria-pressed", String(falante.ligado));
-});
-if (!falante.disponivel) $("voz").hidden = true;
-
 // ---------- a voz de entrada ----------
 
 const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -319,50 +301,65 @@ function abrirMicrofone() {
   falante.calar();  // senão o microfone ouve a própria resposta
   const r = new Reconhecedor();
   r.lang = "pt-BR";
-  r.interimResults = true;
+  r.interimResults = false;
   r.maxAlternatives = 1;
   let final = "";
   r.onresult = (e) => {
-    let parcial = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      const trecho = e.results[i][0].transcript;
-      if (e.results[i].isFinal) final += trecho; else parcial += trecho;
+      if (e.results[i].isFinal) final += e.results[i][0].transcript;
     }
-    campo.value = (final + parcial).trim();
-    atualizarBotoes();
   };
   r.onerror = (e) => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-      fala("O navegador não liberou o microfone. Dá para usar o teclado.", "aviso");
+      confuso();
+      avisar("o navegador não liberou o microfone", "erro");
     } else if (e.error !== "no-speech" && e.error !== "aborted") {
-      fala("O microfone falhou (" + e.error + ").", "aviso");
+      confuso();
+      avisar("o microfone falhou: " + e.error, "erro");
     }
   };
   r.onend = () => {
     ouvindo = false;
     reconhecedor = null;
-    $("mic").setAttribute("aria-pressed", "false");
     pintar();
     if (final.trim()) enviar(final.trim());
   };
   try { r.start(); } catch { return; }
   reconhecedor = r;
   ouvindo = true;
-  $("mic").setAttribute("aria-pressed", "true");
+  calarAviso();
   pintar();
 }
 
-function fecharMicrofone() { if (reconhecedor) reconhecedor.stop(); }
+// ---------- o toque: o único controle ----------
 
-if (Reconhecedor) {
-  $("mic").hidden = false;
-  $("mic").addEventListener("click", () => {
-    falante.destravar();
-    if (ouvindo) fecharMicrofone(); else abrirMicrofone();
-  });
-} else {
-  campo.placeholder = "Escreva sua mensagem";
+// Não há palavra de ativação num navegador, então o toque faz o papel dela.
+// Tocar com ele falando interrompe a fala e já abre o microfone.
+let tocou = false;
+$("rosto").addEventListener("click", () => {
+  tocou = true;
+  falante.destravar();
+  manterTelaAcesa();
+  if (!ws || ws.readyState !== WebSocket.OPEN) return avisar("sem conexão com o servidor", "erro");
+  if (!Reconhecedor) return avisar("este navegador não reconhece voz; use o chrome ou o safari", "erro", true);
+  if (ouvindo) return reconhecedor.stop();
+  if (emTurno && !falante.ocupado()) return;  // ainda pensando: espera
+  abrirMicrofone();
+});
+
+// Uma tela que apaga no meio da conversa não é uma Alexa. Onde o navegador
+// permite, a tela fica acesa enquanto a página está aberta.
+let trava = null;
+async function manterTelaAcesa() {
+  if (trava || !("wakeLock" in navigator)) return;
+  try {
+    trava = await navigator.wakeLock.request("screen");
+    trava.addEventListener("release", () => { trava = null; });
+  } catch {}
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && falante.destravado) manterTelaAcesa();
+});
 
 // ---------- o fio até o gateway ----------
 
@@ -373,18 +370,9 @@ let espera = ESPERA_INICIAL;
 let emTurno = false;
 let recusado = false;
 
-function situacao(texto) { $("situacao").textContent = texto; }
-
-function atualizarBotoes() {
-  const pronto = ws && ws.readyState === WebSocket.OPEN && !emTurno;
-  $("enviar").disabled = !pronto || !campo.value.trim();
-  $("mic").disabled = !pronto;
-}
-
 function conectar() {
   if (!token) return pedirToken();
   recusado = false;
-  situacao("conectando");
   const esquema = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${esquema}://${location.host}/ws`);
 
@@ -406,13 +394,13 @@ function conectar() {
   };
 
   ws.onclose = () => {
+    // Apagar em vez de congelar, como o rosto do aparelho: um rosto parado no
+    // "pensando" com o servidor morto parece que ainda vem resposta.
     corpo.dataset.conexao = "offline";
     emTurno = false;
     estadoGateway = "idle";
     pintar();
-    atualizarBotoes();
     if (recusado) return;  // token errado não se resolve tentando de novo
-    situacao("reconectando");
     setTimeout(conectar, espera);
     espera = Math.min(espera * 2, ESPERA_MAXIMA);
   };
@@ -426,8 +414,8 @@ function receber(m) {
     if (corpo.dataset.conexao !== "online") {
       corpo.dataset.conexao = "online";
       espera = ESPERA_INICIAL;
-      situacao("conectado");
       cofre.gravar(token);
+      if (!tocou) avisar("toque para falar", "", true);
     }
     estadoGateway = m.value;
     if (m.value === "idle") {
@@ -436,12 +424,10 @@ function receber(m) {
       if (m.expects_reply && Reconhecedor) falante.depois(abrirMicrofone);
     }
     pintar();
-    atualizarBotoes();
   } else if (m.type === "transcript") {
-    if (m.role === "user") fala(m.text, "eu");
-    // As parciais são as frases conforme saem do modelo; a final é a soma
-    // delas, que já está na tela.
-    else if (!m.final) { fala(m.text, "ele"); falante.dizer(m.text); }
+    // Nada vai para a tela: a resposta é só falada. As parciais são as frases
+    // conforme saem do modelo; a final é a soma delas, já dita.
+    if (m.role === "assistant" && !m.final) falante.dizer(m.text);
   } else if (m.type === "tool_call") {
     // Não deveria chegar (ver `local_tools`), mas um gateway antigo manda.
     // Responder evita que o turno fique dez segundos esperando.
@@ -457,7 +443,8 @@ function receber(m) {
       token = "";
       pedirToken("O gateway recusou esse token.");
     } else {
-      fala(m.message, "erro");
+      confuso();
+      avisar(m.message, "erro");
     }
   }
 }
@@ -467,23 +454,26 @@ function enviar(texto) {
   falante.calar();
   emTurno = true;
   ws.send(JSON.stringify({ type: "utterance", text: texto }));
-  campo.value = "";
-  atualizarBotoes();
 }
 
-$("barra").addEventListener("submit", (e) => {
-  e.preventDefault();
-  falante.destravar();
-  enviar(campo.value.trim());
-});
-campo.addEventListener("input", atualizarBotoes);
+// ---------- o teclado de teste ----------
+
+if (parametros.has("teclado")) {
+  $("barra").hidden = false;
+  $("barra").addEventListener("submit", (e) => {
+    e.preventDefault();
+    falante.destravar();
+    enviar($("frase").value.trim());
+    $("frase").value = "";
+  });
+}
 
 // ---------- a porta ----------
 
 function pedirToken(erro) {
   $("porta").hidden = false;
   $("porta-erro").hidden = !erro;
-  $("porta-erro").textContent = erro || "";
+  $("porta-erro").textContent = erro || "";  // textContent: nada do servidor vira HTML
   $("token").value = "";
   $("token").focus();
 }
@@ -493,16 +483,8 @@ $("entrar").addEventListener("submit", (e) => {
   token = $("token").value.trim();
   if (!token) return;
   $("porta").hidden = true;
+  falante.destravar();
   conectar();
-});
-
-$("sair").addEventListener("click", () => {
-  cofre.apagar();
-  token = "";
-  recusado = true;
-  falante.calar();
-  if (ws) ws.close();
-  pedirToken();
 });
 
 conectar();

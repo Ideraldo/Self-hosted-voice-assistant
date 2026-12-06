@@ -95,6 +95,18 @@ def test_a_pagina_e_servida_e_fala_o_protocolo():
         assert trecho in pagina, trecho
 
 
+def test_a_tela_e_so_o_rosto():
+    """Como uma Alexa: a conversa e por voz, e nada dela vai para a tela. O
+    teclado so existe atras de `?teclado`, como ferramenta de teste."""
+    from gateway.main import WEB
+
+    pagina = (WEB / "index.html").read_text(encoding="utf-8")
+    assert 'id="conversa"' not in pagina
+    assert '<form id="barra" autocomplete="off" hidden>' in pagina
+    assert 'parametros.has("teclado")' in pagina
+    assert "speechSynthesis" in pagina and "SpeechRecognition" in pagina
+
+
 def test_a_pagina_nao_carrega_nada_de_fora():
     """Um arquivo so, sem CDN: o cliente tem que abrir com a internet ruim, e
     script de terceiro numa pagina que guarda o token e uma porta a mais."""
