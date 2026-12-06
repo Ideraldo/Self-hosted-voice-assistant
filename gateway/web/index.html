@@ -224,7 +224,13 @@ function avisar(texto, tipo, fica) {
   clearTimeout(avisoTimer);
   if (!fica) avisoTimer = setTimeout(() => { a.dataset.visivel = "0"; }, 4000);
 }
-function calarAviso() { clearTimeout(avisoTimer); $("aviso").dataset.visivel = "0"; }
+function calarAviso() { if (DEBUG) return; clearTimeout(avisoTimer); $("aviso").dataset.visivel = "0"; }
+
+// `?debug` mostra na linha de aviso o que a página está ouvindo e mandando.
+// Voz que falha em silêncio só se diagnostica olhando, e no celular não há
+// console para olhar.
+const DEBUG = parametros.has("debug");
+function depurar(texto) { if (DEBUG) avisar(texto, "", true); }
 
 // ---------- o rosto ----------
 
@@ -256,7 +262,9 @@ const falante = {
     return vozes.find((v) => v.lang === "pt-BR") || vozes.find((v) => v.lang.startsWith("pt")) || null;
   },
   dizer(texto) {
-    if (!this.disponivel) return;
+    // Sem voz neste navegador, a resposta ao menos aparece: sumir com ela
+    // faria parecer que o aparelho não respondeu.
+    if (!this.disponivel) return avisar(texto, "", true);
     const u = new SpeechSynthesisUtterance(texto);
     u.lang = "pt-BR";
     const voz = this.voz();
@@ -296,35 +304,61 @@ const falante = {
 const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
 let reconhecedor = null;
 
+// Quanto silêncio encerra a fala, e o teto de uma escuta. Há navegador que só
+// para de ouvir quando alguém manda (o Safari do iPhone é um), então a página
+// não pode depender de ele encerrar sozinho.
+const SILENCIO_MS = 1600;
+const ESCUTA_MAXIMA_MS = 20000;
+
 function abrirMicrofone() {
   if (!Reconhecedor || ouvindo) return;
   falante.calar();  // senão o microfone ouve a própria resposta
   const r = new Reconhecedor();
   r.lang = "pt-BR";
-  r.interimResults = false;
+  // Parciais ligadas, e o texto é sempre a soma de tudo o que chegou. Esperar
+  // só pelo resultado marcado como final perdia a frase inteira nos navegadores
+  // que encerram a escuta sem nunca marcar nada como final.
+  r.interimResults = true;
   r.maxAlternatives = 1;
-  let final = "";
+  let ouvido = "";
+  let calado = null;
+  let houveErro = false;
+  const teto = setTimeout(() => { try { r.stop(); } catch {} }, ESCUTA_MAXIMA_MS);
+
+  r.onaudiostart = () => depurar("microfone aberto");
+  r.onspeechstart = () => depurar("ouvindo fala");
   r.onresult = (e) => {
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      if (e.results[i].isFinal) final += e.results[i][0].transcript;
-    }
+    let texto = "";
+    for (let i = 0; i < e.results.length; i++) texto += e.results[i][0].transcript;
+    ouvido = texto.trim();
+    depurar("ouvi: " + ouvido);
+    clearTimeout(calado);
+    if (ouvido) calado = setTimeout(() => { try { r.stop(); } catch {} }, SILENCIO_MS);
   };
   r.onerror = (e) => {
+    houveErro = true;
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
       confuso();
       avisar("o navegador não liberou o microfone", "erro");
-    } else if (e.error !== "no-speech" && e.error !== "aborted") {
+    } else if (e.error === "no-speech") {
+      avisar("não ouvi nada; toque e fale de novo");
+    } else if (e.error !== "aborted") {
       confuso();
       avisar("o microfone falhou: " + e.error, "erro");
     }
   };
   r.onend = () => {
+    clearTimeout(calado);
+    clearTimeout(teto);
     ouvindo = false;
     reconhecedor = null;
     pintar();
-    if (final.trim()) enviar(final.trim());
+    if (ouvido) return enviar(ouvido);
+    // Fechar sem texto e sem erro também precisa aparecer: em silêncio, parece
+    // que o aparelho ignorou a pessoa.
+    if (!houveErro) avisar("não ouvi nada; toque e fale de novo");
   };
-  try { r.start(); } catch { return; }
+  try { r.start(); } catch (erro) { clearTimeout(teto); avisar("o microfone não abriu: " + erro.message, "erro"); return; }
   reconhecedor = r;
   ouvindo = true;
   calarAviso();
@@ -427,7 +461,7 @@ function receber(m) {
   } else if (m.type === "transcript") {
     // Nada vai para a tela: a resposta é só falada. As parciais são as frases
     // conforme saem do modelo; a final é a soma delas, já dita.
-    if (m.role === "assistant" && !m.final) falante.dizer(m.text);
+    if (m.role === "assistant" && !m.final) { depurar("resposta: " + m.text); falante.dizer(m.text); }
   } else if (m.type === "tool_call") {
     // Não deveria chegar (ver `local_tools`), mas um gateway antigo manda.
     // Responder evita que o turno fique dez segundos esperando.
@@ -450,7 +484,10 @@ function receber(m) {
 }
 
 function enviar(texto) {
-  if (!texto || !ws || ws.readyState !== WebSocket.OPEN || emTurno) return;
+  if (!texto) return;
+  if (!ws || ws.readyState !== WebSocket.OPEN) return avisar("sem conexão com o servidor", "erro");
+  if (emTurno) return;
+  depurar("enviei: " + texto);
   falante.calar();
   emTurno = true;
   ws.send(JSON.stringify({ type: "utterance", text: texto }));

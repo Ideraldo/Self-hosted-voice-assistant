@@ -23,6 +23,8 @@ Como usar:
 - A única coisa escrita é uma linha de aviso que aparece e some: "toque para
   falar", microfone negado, erro do servidor.
 - Onde o navegador deixa, a tela fica acesa enquanto a página está aberta.
+- `/app?debug` mostra na linha de aviso o que a página ouviu, enviou e recebeu.
+  É o jeito de diagnosticar a voz num celular, que não tem console.
 - `/app?teclado` mostra um campo de texto. É ferramenta de teste, não parte do
   aparelho.
 
