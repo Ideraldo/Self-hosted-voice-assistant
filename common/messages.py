@@ -55,6 +55,11 @@ class Emotion(str, Enum):
 class SessionStart:
     device_id: str
     token: str
+    #: `False` quer dizer: este cliente não executa timer nem alarme. É o caso
+    #: do cliente web, que não tem agendador nem como tocar um alarme com a aba
+    #: fechada. O gateway então não oferece essas ferramentas ao modelo, em vez
+    #: de oferecer e ver a chamada falhar (D19). Ausente é o aparelho de sempre.
+    local_tools: bool | None = None
     type: Literal["session_start"] = "session_start"
 
 

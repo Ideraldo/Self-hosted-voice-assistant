@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
@@ -11,6 +12,7 @@ from dotenv import load_dotenv
 load_dotenv()  # before the config dataclasses read the environment
 
 from fastapi import FastAPI, WebSocket  # noqa: E402
+from fastapi.responses import FileResponse  # noqa: E402
 
 from gateway.api.session import Session  # noqa: E402
 from gateway.config import LLMConfig, checar_token, config  # noqa: E402
@@ -37,6 +39,8 @@ checar_token(
 )
 
 app = FastAPI(title="Ideraldinho gateway")
+
+WEB = Path(__file__).parent / "web"
 
 
 def descrever_llm(c: LLMConfig) -> str:
@@ -192,6 +196,22 @@ async def health() -> dict[str, str]:
         "busca": getattr(search, "nome", "off"),
         "leitura": "on" if leitor is not None else "off",
     }
+
+
+@app.get("/app", include_in_schema=False)
+async def cliente_web() -> FileResponse:
+    """O cliente web: a pagina que faz as vezes do aparelho no celular.
+
+    A pagina e publica e nao guarda segredo nenhum; quem autentica e o
+    WebSocket, com o mesmo DEVICE_TOKEN do aparelho.
+    """
+    return FileResponse(
+        WEB / "index.html",
+        media_type="text/html; charset=utf-8",
+        # A pagina muda a cada deploy, e um celular com a versao velha em cache
+        # fala um protocolo que o gateway ja nao fala.
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.websocket("/ws")

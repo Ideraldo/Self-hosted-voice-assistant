@@ -229,6 +229,11 @@ class Session:
             await self._ws.close(code=1008)
             return False
 
+        if message.local_tools is False:
+            # Cliente sem agendador (o web): o modelo nao ve o que este lado
+            # nao pode executar.
+            self._tools = [t for t in self._tools if t not in DEVICE_TOOLS]
+
         log.info("session started: %s", message.device_id)
         await self._send(StateMessage(value=State.IDLE))
         return True

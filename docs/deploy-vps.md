@@ -150,6 +150,12 @@ E o de sempre:
 O `--verbose` mostra o tempo de cada etapa. A meta do plano é a primeira frase
 em mediana abaixo de 1,5 s, em 20 turnos reais.
 
+## Falar pelo celular
+
+O gateway também serve o cliente web: abra
+`https://ideraldinho.ideraldo.com/app` no celular e cole o token. Detalhes em
+[cliente-web.md](cliente-web.md).
+
 ## Atualizar
 
 ```bash
