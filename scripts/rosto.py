@@ -34,7 +34,7 @@ EMOCOES = {e.value: e for e in Emotion}
 
 
 async def main() -> None:
-    face = await start_face(config.face_port)
+    face = await start_face(config.face_port, config.face_theme)
     if face is None:
         sys.exit(f"a porta {config.face_port} esta ocupada")
 
