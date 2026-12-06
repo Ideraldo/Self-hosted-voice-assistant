@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
@@ -12,7 +13,7 @@ load_dotenv()  # before the config dataclasses read the environment
 from fastapi import FastAPI, WebSocket  # noqa: E402
 
 from gateway.api.session import Session  # noqa: E402
-from gateway.config import LLMConfig, config  # noqa: E402
+from gateway.config import LLMConfig, checar_token, config  # noqa: E402
 from gateway.llm.base import LLMProvider  # noqa: E402
 from gateway.llm.fallback import FallbackProvider  # noqa: E402
 from gateway.llm.ollama import OllamaProvider  # noqa: E402
@@ -26,6 +27,12 @@ from gateway.tools import (  # noqa: E402
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+
+# Antes de qualquer coisa subir: exposto com o token de exemplo, nem comeca.
+checar_token(
+    config.device_token,
+    os.getenv("GATEWAY_REQUIRE_STRONG_TOKEN", "0").strip().lower() in ("1", "true", "on", "yes"),
+)
 
 app = FastAPI(title="Ideraldinho gateway")
 

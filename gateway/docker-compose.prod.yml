@@ -1,0 +1,58 @@
+# O gateway na VPS: o mesmo container do compose de desenvolvimento, atras de um
+# proxy que cuida do TLS. O aparelho fala `wss://`, e nada alem do proxy fica
+# exposto na internet.
+#
+#   docker compose --env-file .env -f gateway/docker-compose.prod.yml up -d --build
+#
+# Rodar da raiz do projeto. O passo a passo inteiro (DNS, firewall, token do
+# Spotify) esta em docs/deploy-vps.md.
+
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: gateway/Dockerfile
+    # Sem `ports`: a 8000 so existe na rede interna do compose. Quem chega de
+    # fora passa pelo proxy, e so pelo proxy.
+    expose:
+      - "8000"
+    env_file:
+      - ../.env
+    environment:
+      # Na VPS o token padrao do .env.example e uma porta aberta. Com isto o
+      # gateway se recusa a subir enquanto o token nao for trocado.
+      GATEWAY_REQUIRE_STRONG_TOKEN: "1"
+    volumes:
+      # Tokens do Spotify e do app de financas. Sobrevivem a `up --build`.
+      - gateway-data:/app/gateway/data
+    restart: unless-stopped
+    logging: &logs
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  proxy:
+    image: caddy:2-alpine
+    depends_on:
+      - gateway
+    ports:
+      - "80:80"      # desafio do certificado e redirecionamento para https
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      # Falha com mensagem clara se faltar, em vez de subir sem dominio.
+      GATEWAY_DOMAIN: ${GATEWAY_DOMAIN:?defina GATEWAY_DOMAIN no .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # O certificado mora aqui. Sem volume, cada recriacao pede um novo, e a
+      # Let's Encrypt limita quantos um dominio pode pedir por semana.
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    logging: *logs
+
+volumes:
+  gateway-data:
+  caddy-data:
+  caddy-config:

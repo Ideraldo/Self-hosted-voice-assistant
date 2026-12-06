@@ -1,0 +1,173 @@
+/*
+  O rosto em pixel art. Mesma regra de `face.css`: só `transform` e `opacity`
+  animam, para o trabalho ficar na GPU e o Whisper não sentir.
+
+  As cores são três e só três. Pixel art com degradê deixa de ser pixel art, e
+  a um metro de distância o que se lê é a silhueta e os olhos.
+*/
+
+:root {
+  --fundo: #05070c;
+  --corpo: #38e0ff;
+  --visor: #071018;
+  --olho: #eafcff;
+  --aceso: #ffd84a;
+  --brilho: 0 0 1.2px rgba(56, 224, 255, 0.55);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  background: var(--fundo);
+  overflow: hidden;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  cursor: none;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.rosto {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.face {
+  /* 32 x 24: cabe na tela de 800 x 480 com cada pixel do desenho valendo 20
+     pixels de tela, sem fração e sem borrão. */
+  width: min(92vw, calc(92vh * 32 / 24));
+  will-change: transform, opacity;
+  /* O brilho é fixo, nunca animado: `filter` animado repinta na CPU. */
+  filter: drop-shadow(var(--brilho));
+  transition: opacity 400ms ease;
+}
+
+.corpo   { fill: var(--corpo); }
+.visor   { fill: var(--visor); }
+.lampada { fill: var(--corpo); }
+.lampada-acesa { fill: var(--aceso); opacity: 0; transition: opacity 180ms; }
+.olho rect { fill: var(--olho); }
+.barra   { fill: var(--visor); }
+
+.bicho, .tilt, .olhar, .olho, .olho-normal, .barra, .lampada-acesa {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.tilt   { transition: transform 380ms cubic-bezier(.22, 1, .36, 1); }
+.olhar  { transition: transform 300ms cubic-bezier(.22, 1, .36, 1); }
+.olho   { transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
+.olho-normal { transition: opacity 160ms, transform 260ms cubic-bezier(.22, 1, .36, 1); }
+.olho-feliz  { opacity: 0; transition: opacity 160ms; }
+.barra  { transition: transform 200ms, opacity 200ms; }
+
+/* ---------- estados: o ciclo do turno ---------- */
+
+/* Ocioso: apagado, respirando, piscando de vez em quando. É onde o aparelho
+   passa quase o dia todo; tem que dar para dormir com ele ligado. */
+[data-state="idle"] .face { opacity: .5; }
+[data-state="idle"] .bicho { animation: respirar 5.5s ease-in-out infinite; }
+[data-state="idle"] .olho-normal { animation: piscar 6.2s steps(1) infinite; }
+
+/* Ouvindo: a lâmpada da antena acende. É a deixa de que o microfone grava, e
+   é a única cor quente do desenho de propósito. */
+[data-state="listening"] .face { opacity: 1; }
+[data-state="listening"] .lampada-acesa { opacity: 1; animation: pulsar 1.2s ease-in-out infinite; }
+[data-state="listening"] .olho-normal { transform: scaleY(1.25); }
+
+/* Pensando: olha para cima, e as barras da boca viram reticências correndo.
+   `steps` em vez de curva: em pixel art o movimento também anda na grade. */
+[data-state="thinking"] .face { opacity: .9; }
+[data-state="thinking"] .olhar { animation: vaguear 2.8s steps(1) infinite; }
+[data-state="thinking"] .barra { animation: reticencias 1.2s steps(1) infinite; }
+[data-state="thinking"] .barra--2 { animation-delay: .3s; }
+[data-state="thinking"] .barra--3 { animation-delay: .6s; }
+[data-state="thinking"] .barra--4 { animation-delay: .9s; }
+
+/* Falando: a boca vira equalizador. Não segue o áudio de verdade -- o
+   dispositivo não manda amplitude para a tela --, então cada barra tem o seu
+   ritmo, e a soma parece fala. */
+[data-state="speaking"] .face { opacity: 1; }
+[data-state="speaking"] .bicho { animation: balancar 840ms steps(2) infinite; }
+[data-state="speaking"] .barra { animation: falar 420ms steps(3) infinite; }
+[data-state="speaking"] .barra--2 { animation-duration: 330ms; animation-delay: 60ms; }
+[data-state="speaking"] .barra--3 { animation-duration: 390ms; animation-delay: 120ms; }
+[data-state="speaking"] .barra--4 { animation-duration: 300ms; animation-delay: 30ms; }
+
+/* ---------- emoções: o segundo eixo ---------- */
+
+/* Alegre: o olho quadrado some e entra o arco. Trocar por opacidade custa
+   menos que deformar, e em três pixels não há o que deformar. */
+[data-emotion="happy"] .olho-normal { opacity: 0; animation: none; }
+[data-emotion="happy"] .olho-feliz { opacity: 1; }
+[data-emotion="happy"] .barra { transform: scaleY(2); }
+
+[data-emotion="curious"] .tilt { transform: rotate(-6deg); }
+[data-emotion="curious"] .olho--esq .olho-normal { transform: scaleY(.5); animation: none; }
+
+[data-emotion="confused"] .tilt { transform: rotate(5deg); }
+[data-emotion="confused"] .olho--dir .olho-normal { transform: scaleY(.5) translateY(50%); animation: none; }
+[data-emotion="confused"] .olho--esq .olho-normal { transform: scaleY(1.25); animation: none; }
+
+[data-emotion="sorry"] .tilt { transform: translateY(4%); }
+[data-emotion="sorry"] .olho-normal { transform: scaleY(.5) translateY(50%); animation: none; }
+[data-emotion="sorry"] .barra--1, [data-emotion="sorry"] .barra--4 { transform: translateY(100%); }
+
+/* ---------- conexão ---------- */
+
+/* Sem servidor, o rosto apaga em vez de mentir um estado velho. */
+[data-conexao="offline"] .face { opacity: .12; }
+[data-conexao="offline"] .bicho,
+[data-conexao="offline"] .olho-normal,
+[data-conexao="offline"] .barra { animation: none; }
+
+.legenda {
+  position: fixed;
+  bottom: 3vh;
+  color: rgba(255, 255, 255, .28);
+  font-size: 14px;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  opacity: 0;
+  transition: opacity 200ms;
+}
+.legenda[data-visivel="1"] { opacity: 1; }
+
+@keyframes respirar {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-1.5%); }
+}
+@keyframes piscar {
+  0%, 93%, 100% { transform: scaleY(1); }
+  94%           { transform: scaleY(.25); }
+}
+@keyframes pulsar {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: .45; }
+}
+@keyframes vaguear {
+  0%, 100% { transform: translate(0, -25%); }
+  35%      { transform: translate(-8%, -25%); }
+  70%      { transform: translate(8%, -25%); }
+}
+@keyframes reticencias {
+  0%, 100% { opacity: .25; }
+  25%      { opacity: 1; }
+  50%      { opacity: .25; }
+}
+@keyframes falar {
+  0%, 100% { transform: scaleY(1); }
+  50%      { transform: scaleY(3); }
+}
+@keyframes balancar {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-1%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bicho, .olhar, .olho-normal, .barra, .lampada-acesa { animation: none !important; }
+}

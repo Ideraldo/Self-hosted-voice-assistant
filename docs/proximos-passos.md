@@ -144,6 +144,13 @@ O conjunto de teste com voz real fica sempre fora do treino.
 
 Na VPS não há Ollama: sem o A2, o gateway sobe lá sem modelo.
 
+**06/12/2026:** do B1 já existem o compose de produção
+(`gateway/docker-compose.prod.yml`, com Caddy na frente), a recusa de token
+fraco em modo exposto e o passo a passo em [deploy-vps.md](deploy-vps.md), com
+o domínio decidido (um subdomínio do `ideraldo.com`) e a VPS na Hostinger. O
+compose roda no CI com `localhost`; faltam a VPS, a chave do LLM e os 20 turnos
+medidos.
+
 ### C — precisa de hardware
 
 Na ordem em que vale fazer quando a Pi chegar:

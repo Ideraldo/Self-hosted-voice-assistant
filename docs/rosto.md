@@ -29,7 +29,7 @@ CSS, dirija pelo teclado:
 |---|---|---|
 | `FACE_PORT` | `8080` | porta da página e do WebSocket dela (a mesma) |
 | `FACE_ENABLED` | `1` | `0` sobe o dispositivo sem rosto nenhum |
-| `FACE_THEME` | `minimo` | qual rosto o `/` serve: `minimo` ou `anime` |
+| `FACE_THEME` | `pixel` | qual rosto o `/` serve: `pixel`, `minimo` ou `anime` |
 
 `DISPLAY_MODE` (`window` ou `kiosk`) aparece no `.env.example` e é lido em
 `device/config.py`, mas nada o usa: o modo kiosk é da Pi, e não há Pi. Mudar o
@@ -37,13 +37,27 @@ valor hoje não muda nada.
 
 ---
 
-## Dois rostos, um protocolo
+## Três rostos, um protocolo
 
-`minimo` são dois retângulos arredondados; `anime` são olhos amendoados com
-íris, cílios, sobrancelhas e boca. Os dois são servidos pelo mesmo servidor,
-dirigidos pelo mesmo `face.js`, alimentados pelo mesmo `{state, emotion}` — o
-tema é a camada de desenho e nada mais. Qualquer um dos dois é alcançável pelo
-nome (`/minimo.html`, `/anime.html`), então comparar os dois não exige restart.
+`pixel` é o padrão desde 06/12/2026: um robozinho em pixel art, desenho próprio
+do projeto, feito só de retângulos numa grade de 32 x 24. `minimo` são dois
+retângulos arredondados; `anime` são olhos amendoados com íris, cílios,
+sobrancelhas e boca. Os três são servidos pelo mesmo servidor, dirigidos pelo
+mesmo `face.js`, alimentados pelo mesmo `{state, emotion}`: o tema é a camada de
+desenho e nada mais. Qualquer um é alcançável pelo nome (`/pixel.html`,
+`/minimo.html`, `/anime.html`), então comparar não exige restart.
+
+No `pixel`, cada peça que se mexe tem uma função no turno:
+
+| Peça | O que faz |
+|---|---|
+| Antena | a lâmpada acende em amarelo enquanto o microfone grava (`listening`) |
+| Olhos | piscam no `idle`, olham para cima no `thinking`, mudam com a emoção |
+| Boca | quatro barras: pontilhado em repouso, reticências no `thinking`, equalizador no `speaking` |
+
+A grade de 32 x 24 cabe na tela de 800 x 480 com cada pixel do desenho valendo
+20 pixels de tela, sem fração. As animações andam em `steps`, não em curva: em
+pixel art o movimento também anda na grade.
 
 ## Por que uma página web, e o que isso custa
 

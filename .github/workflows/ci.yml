@@ -56,3 +56,42 @@ jobs:
       - name: Logs, se algo falhou
         if: failure()
         run: docker compose -f gateway/docker-compose.yml logs
+
+  # O compose de producao, com o proxy na frente. `localhost` faz o Caddy usar
+  # um certificado proprio em vez de pedir um de verdade, entao o caminho
+  # inteiro (TLS, proxy, gateway, token exigido) roda sem dominio nenhum.
+  producao:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: .env de producao, com o token de exemplo
+        run: |
+          cp .env.example .env
+          sed -i 's/^GATEWAY_DOMAIN=.*/GATEWAY_DOMAIN=localhost/' .env
+      - name: Com o token de exemplo, o gateway nao sobe
+        run: |
+          docker compose --env-file .env -f gateway/docker-compose.prod.yml up --build -d gateway
+          sleep 5
+          docker compose --env-file .env -f gateway/docker-compose.prod.yml logs gateway | grep -q "DEVICE_TOKEN fraco"
+          docker compose --env-file .env -f gateway/docker-compose.prod.yml down
+      - name: Token sorteado
+        run: |
+          TOKEN=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+          sed -i "s/^DEVICE_TOKEN=.*/DEVICE_TOKEN=$TOKEN/" .env
+      - name: Sobe gateway e proxy
+        run: docker compose --env-file .env -f gateway/docker-compose.prod.yml up -d
+      - name: Espera o /health por https
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsSk https://localhost/health; then exit 0; fi
+            sleep 2
+          done
+          docker compose --env-file .env -f gateway/docker-compose.prod.yml logs
+          exit 1
+      - name: A 8000 nao fica exposta, e o resto responde 404
+        run: |
+          ! curl -fsS --max-time 3 http://127.0.0.1:8000/health
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/docs)" = 404
+      - name: Logs, se algo falhou
+        if: failure()
+        run: docker compose --env-file .env -f gateway/docker-compose.prod.yml logs

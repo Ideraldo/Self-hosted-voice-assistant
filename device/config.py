@@ -36,9 +36,10 @@ class DeviceConfig:
     # aberta na rede de casa mostrando o estado do microfone nao paga nada.
     face_port: int = int(os.getenv("FACE_PORT", "8080"))
     face_enabled: bool = os.getenv("FACE_ENABLED", "1").strip().lower() not in {"0", "false", ""}
-    # Qual rosto: "minimo" (dois retangulos) ou "anime". E so a camada de
-    # desenho -- os dois falam o mesmo {state, emotion} (D27).
-    face_theme: str = os.getenv("FACE_THEME", "minimo")
+    # Qual rosto: "pixel" (o robozinho em pixel art), "minimo" (dois
+    # retangulos) ou "anime". E so a camada de desenho -- os tres falam o mesmo
+    # {state, emotion} (D27).
+    face_theme: str = os.getenv("FACE_THEME", "pixel")
     # A voz do assistente. Fica fora do pacote de proposito: no PC ela vem da
     # bancada, na Pi virá de um diretório próprio, e nenhum dos dois deveria
     # estar escrito no código.

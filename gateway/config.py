@@ -132,3 +132,29 @@ class GatewayConfig:
 
 
 config = GatewayConfig()
+
+
+#: Os valores que o repositorio publica como exemplo. Na internet, qualquer um
+#: que leu o README conhece os dois.
+TOKENS_DE_EXEMPLO = frozenset({"dev-token", "change-me", ""})
+
+#: 32 caracteres e o que `python -c "import secrets; print(secrets.token_urlsafe(32))"`
+#: entrega com folga (43). Abaixo disso o token foi digitado, nao sorteado.
+TOKEN_MINIMO = 32
+
+
+def checar_token(token: str, exigir_forte: bool) -> None:
+    """Recusa subir exposto com o token de exemplo.
+
+    No PC o token fraco nao incomoda: a porta so existe no localhost. Na VPS o
+    WebSocket fica na internet, e o token e a unica coisa entre um estranho e o
+    Spotify, a busca e a conta do LLM. O compose de producao liga a exigencia
+    (`GATEWAY_REQUIRE_STRONG_TOKEN=1`); fora dele nada muda.
+    """
+    if not exigir_forte:
+        return
+    if token in TOKENS_DE_EXEMPLO or len(token) < TOKEN_MINIMO:
+        raise RuntimeError(
+            "DEVICE_TOKEN fraco ou de exemplo, e o gateway esta em modo exposto. "
+            'Gere um com: python -c "import secrets; print(secrets.token_urlsafe(32))"'
+        )

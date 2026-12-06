@@ -148,7 +148,11 @@ async def test_a_raiz_segue_o_tema(face):
 
     # E os dois continuam alcançáveis pelo nome, para comparar um com o outro
     # sem reiniciar o aparelho.
-    for arquivo in ("minimo.html", "anime.html"):
+    face.tema = "pixel"
+    _, _, pixel = await asyncio.to_thread(_get, face.host, face.port, "/")
+    assert "pixel.css" in pixel
+
+    for arquivo in ("minimo.html", "anime.html", "pixel.html"):
         status, _, corpo = await asyncio.to_thread(_get, face.host, face.port, f"/{arquivo}")
         assert status == 200
         assert "face.js" in corpo

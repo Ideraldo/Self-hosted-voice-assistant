@@ -12,6 +12,7 @@ microfone, STT e síntese são assunto do dispositivo.
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import time
 import uuid
@@ -219,7 +220,11 @@ class Session:
             await self._ws.close(code=1008)
             return False
 
-        if not isinstance(message, SessionStart) or message.token != self._expected_token:
+        # compare_digest: a comparacao comum para no primeiro caractere errado,
+        # e na internet esse tempo e medivel.
+        if not isinstance(message, SessionStart) or not hmac.compare_digest(
+            message.token.encode(), self._expected_token.encode()
+        ):
             await self._send(Error(message="invalid session_start or token"))
             await self._ws.close(code=1008)
             return False
