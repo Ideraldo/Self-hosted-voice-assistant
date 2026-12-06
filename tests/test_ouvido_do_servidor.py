@@ -74,6 +74,15 @@ async def test_junta_os_segmentos_e_pede_portugues_com_filtro_de_voz(monkeypatch
     assert await o.texto(b"audio") == "Que horas são?"
     assert modelo.opcoes["language"] == "pt"
     assert modelo.opcoes["vad_filter"] is True
+    assert modelo.opcoes["initial_prompt"] is None  # sem vocabulario configurado, nada vai
+
+
+async def test_o_vocabulario_vai_como_contexto_para_o_modelo(monkeypatch):
+    modelo = WhisperFalso("Toca Djavan.")
+    o, _ = ouvido_falso(monkeypatch, modelo)
+    o._vocabulario = "Djavan, Spotify."
+    await o.texto(b"audio")
+    assert modelo.opcoes["initial_prompt"] == "Djavan, Spotify."
 
 
 async def test_silencio_devolve_vazio_e_nao_erro(monkeypatch):

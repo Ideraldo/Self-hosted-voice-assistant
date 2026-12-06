@@ -140,6 +140,12 @@ class GatewayConfig:
     # pagina volta ao reconhecimento de voz do navegador.
     web_stt_model: str = os.getenv("WEB_STT_MODEL", "small")
     web_stt_dir: str = os.getenv("WEB_STT_DIR", "gateway/data/modelos")
+    # Palavras que o ouvido deve reconhecer com mais facilidade: nomes de
+    # artista, de apps, de pessoas. Texto livre, separado por virgula.
+    web_stt_vocabulario: str = os.getenv(
+        "WEB_STT_VOCABULARIO",
+        "Ideraldinho, Spotify, timer, alarme, playlist, Djavan, podcast.",
+    )
     stt_api_key: str | None = os.getenv("STT_API_KEY")
     tts_api_key: str | None = os.getenv("TTS_API_KEY")
 

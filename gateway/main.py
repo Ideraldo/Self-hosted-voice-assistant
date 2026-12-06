@@ -229,7 +229,9 @@ voz = (
 
 
 ouvido = (
-    OuvidoDoServidor(config.web_stt_model, Path(config.web_stt_dir))
+    OuvidoDoServidor(
+        config.web_stt_model, Path(config.web_stt_dir), vocabulario=config.web_stt_vocabulario
+    )
     if config.web_stt_model.strip()
     else None
 )

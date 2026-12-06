@@ -87,10 +87,16 @@ def decodificar(audio: bytes):
 
 
 class OuvidoDoServidor:
-    def __init__(self, modelo: str, diretorio: Path, beam_size: int = 1) -> None:
+    def __init__(
+        self, modelo: str, diretorio: Path, beam_size: int = 1, vocabulario: str = ""
+    ) -> None:
         self.nome = modelo
         self._dir = diretorio
         self._beam = beam_size
+        # Palavras que o modelo tende a errar e que este assistente ouve o dia
+        # todo: nomes de artista, "Spotify", "timer". O Whisper aceita um texto
+        # de contexto, e ver a palavra escrita ali o inclina a reconhece-la.
+        self._vocabulario = vocabulario.strip() or None
         self._modelo = None
         self._erro: str | None = None
         # Um núcleo só na VPS: uma transcrição por vez.
@@ -131,6 +137,7 @@ class OuvidoDoServidor:
             vad_filter=True,
             # Sem isto um trecho mal ouvido contamina os seguintes.
             condition_on_previous_text=False,
+            initial_prompt=self._vocabulario,
         )
         texto = limpar(" ".join(s.text.strip() for s in segmentos))
         log.info(
