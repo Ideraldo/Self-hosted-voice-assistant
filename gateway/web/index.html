@@ -59,49 +59,81 @@
     transition: opacity 400ms ease;
   }
   .corpo, .lampada { fill: var(--corpo); }
-  .visor, .barra { fill: var(--visor); }
-  .lampada-acesa { fill: var(--aceso); opacity: 0; transition: opacity 180ms; }
-  .olho rect { fill: var(--olho); }
-  .bicho, .tilt, .olhar, .olho-normal, .barra { transform-box: fill-box; transform-origin: center; }
+  .visor { fill: var(--visor); }
+  .boca rect { fill: var(--visor); }
+  .lampada-acesa, .onda { fill: var(--aceso); opacity: 0; }
+  .lampada-acesa { transition: opacity 180ms; }
+  .olho rect { fill: var(--olho); transition: fill 200ms; }
+  .bicho, .tilt, .olhar, .olho-normal, .boca-linha, .boca-aberta, .ponto {
+    transform-box: fill-box; transform-origin: center;
+  }
+  .bicho { transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
   .tilt { transition: transform 380ms cubic-bezier(.22, 1, .36, 1); }
+  .olhar { transition: transform 300ms cubic-bezier(.22, 1, .36, 1); }
   .olho-normal { transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
-  .barra { transition: transform 200ms, opacity 200ms; }
+  .boca-aberta, .ponto { opacity: 0; }
+  .boca-linha, .boca-aberta, .ponto { transition: opacity 120ms; }
 
-  [data-state="idle"] .face { opacity: .55; }
+  /* Cada estado tem um sinal que se lê de longe, sem legenda:
+       repouso   apagado, respirando
+       ouvindo   antena amarela soltando ondas, olhos amarelos e arregalados
+       pensando  olhos para cima, três pontos correndo na boca
+       falando   boca abrindo e fechando
+     A cor quente só aparece quando o microfone está aberto. */
+
+  /* repouso */
+  [data-state="idle"] .face { opacity: .5; }
   [data-state="idle"] .bicho { animation: respirar 5.5s ease-in-out infinite; }
   [data-state="idle"] .olho-normal { animation: piscar 6.2s steps(1) infinite; }
-  [data-state="listening"] .lampada-acesa { opacity: 1; animation: pulsar 1.2s ease-in-out infinite; }
+
+  /* ouvindo: ele se estica, a antena acende e solta ondas, os olhos ficam
+     amarelos. Três sinais ao mesmo tempo porque é o estado que mais importa
+     saber: é quando vale a pena falar. */
+  [data-state="listening"] .bicho { transform: translateY(-3%); }
+  [data-state="listening"] .lampada-acesa { opacity: 1; }
+  [data-state="listening"] .olho rect { fill: var(--aceso); }
   [data-state="listening"] .olho-normal { transform: scaleY(1.25); }
-  [data-state="thinking"] .face { opacity: .9; }
-  [data-state="thinking"] .olhar { animation: vaguear 2.8s steps(1) infinite; }
-  [data-state="thinking"] .barra { animation: reticencias 1.2s steps(1) infinite; }
-  [data-state="thinking"] .barra--2 { animation-delay: .3s; }
-  [data-state="thinking"] .barra--3 { animation-delay: .6s; }
-  [data-state="thinking"] .barra--4 { animation-delay: .9s; }
-  [data-state="speaking"] .bicho { animation: balancar 840ms steps(2) infinite; }
-  [data-state="speaking"] .barra { animation: falar 420ms steps(3) infinite; }
-  [data-state="speaking"] .barra--2 { animation-duration: 330ms; animation-delay: 60ms; }
-  [data-state="speaking"] .barra--3 { animation-duration: 390ms; animation-delay: 120ms; }
-  [data-state="speaking"] .barra--4 { animation-duration: 300ms; animation-delay: 30ms; }
+  [data-state="listening"] .onda { animation: onda 1.2s steps(1) infinite; }
+  [data-state="listening"] .onda--2 { animation-delay: .3s; }
+  [data-state="listening"] .onda--3 { animation-delay: .6s; }
+
+  /* pensando: olha para cima e para os lados, e a boca vira reticências */
+  [data-state="thinking"] .olhar { animation: vaguear 2.4s steps(1) infinite; }
+  [data-state="thinking"] .boca-linha { opacity: 0; }
+  [data-state="thinking"] .ponto { animation: reticencias 1.05s steps(1) infinite; }
+  [data-state="thinking"] .ponto--2 { animation-delay: .35s; }
+  [data-state="thinking"] .ponto--3 { animation-delay: .7s; }
+
+  /* falando: a linha da boca some e entra a boca aberta, que abre e fecha em
+     passos irregulares. Regular demais parece metrônomo, não fala. */
+  [data-state="speaking"] .boca-linha { opacity: 0; }
+  [data-state="speaking"] .boca-aberta { opacity: 1; animation: falar 900ms steps(1) infinite; }
+  [data-state="speaking"] .bicho { animation: balancar 900ms steps(2) infinite; }
 
   /* Algo deu errado: a cabeça inclina e um olho fecha pela metade. */
   [data-emotion="confused"] .tilt { transform: rotate(5deg); }
   [data-emotion="confused"] .olho--dir .olho-normal { transform: scaleY(.5) translateY(50%); animation: none; }
 
-  [data-conexao="offline"] .face { opacity: .15; }
-  [data-conexao="offline"] .bicho, [data-conexao="offline"] .olho-normal { animation: none; }
+  /* Sem servidor: apagado e de olhos fechados, em vez de mentir um estado. */
+  [data-conexao="offline"] .face { opacity: .18; }
+  [data-conexao="offline"] .bicho { animation: none; }
+  [data-conexao="offline"] .olho-normal { animation: none; transform: scaleY(.25); }
 
   @keyframes respirar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5%); } }
   @keyframes piscar { 0%, 93%, 100% { transform: scaleY(1); } 94% { transform: scaleY(.25); } }
-  @keyframes pulsar { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+  @keyframes onda { 0%, 100% { opacity: 0; } 20%, 55% { opacity: 1; } }
   @keyframes vaguear {
-    0%, 100% { transform: translate(0, -25%); } 35% { transform: translate(-8%, -25%); } 70% { transform: translate(8%, -25%); }
+    0%, 100% { transform: translate(0, -25%); } 35% { transform: translate(-10%, -25%); } 70% { transform: translate(10%, -25%); }
   }
-  @keyframes reticencias { 0%, 100% { opacity: .25; } 25% { opacity: 1; } 50% { opacity: .25; } }
-  @keyframes falar { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(3); } }
+  @keyframes reticencias { 0%, 100% { opacity: .15; } 30% { opacity: 1; } 60% { opacity: .15; } }
+  @keyframes falar {
+    0% { transform: scaleY(.34); } 14% { transform: scaleY(1); } 30% { transform: scaleY(.67); }
+    44% { transform: scaleY(1); } 58% { transform: scaleY(.34); } 72% { transform: scaleY(.67); }
+    86% { transform: scaleY(1); } 100% { transform: scaleY(.34); }
+  }
   @keyframes balancar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1%); } }
   @media (prefers-reduced-motion: reduce) {
-    .bicho, .olhar, .olho-normal, .barra, .lampada-acesa { animation: none !important; }
+    .bicho, .olhar, .olho-normal, .boca-aberta, .ponto, .onda { animation: none !important; }
   }
 
   /* ---------- o aviso: uma linha que aparece e some ---------- */
@@ -157,6 +189,13 @@
         <rect class="corpo" x="15" y="3" width="2" height="3" />
         <rect class="lampada" x="14" y="1" width="4" height="2" />
         <rect class="lampada-acesa" x="14" y="1" width="4" height="2" />
+        <!-- ondas da antena: três pares que acendem de dentro para fora -->
+        <rect class="onda onda--1" x="12" y="1" width="1" height="2" />
+        <rect class="onda onda--1" x="19" y="1" width="1" height="2" />
+        <rect class="onda onda--2" x="10" y="0" width="1" height="4" />
+        <rect class="onda onda--2" x="21" y="0" width="1" height="4" />
+        <rect class="onda onda--3" x="8" y="0" width="1" height="4" />
+        <rect class="onda onda--3" x="23" y="0" width="1" height="4" />
         <rect class="corpo" x="7" y="6" width="18" height="14" />
         <rect class="corpo" x="6" y="7" width="20" height="12" />
         <rect class="visor" x="8" y="9" width="16" height="6" />
@@ -164,10 +203,14 @@
           <g class="olho olho--esq"><rect class="olho-normal" x="10" y="10" width="3" height="4" /></g>
           <g class="olho olho--dir"><rect class="olho-normal" x="19" y="10" width="3" height="4" /></g>
         </g>
-        <rect class="barra barra--1" x="11" y="17" width="1" height="1" />
-        <rect class="barra barra--2" x="14" y="17" width="1" height="1" />
-        <rect class="barra barra--3" x="17" y="17" width="1" height="1" />
-        <rect class="barra barra--4" x="20" y="17" width="1" height="1" />
+        <!-- boca: uma peça por estado, no mesmo lugar -->
+        <g class="boca">
+          <rect class="boca-linha" x="13" y="17" width="6" height="1" />
+          <rect class="boca-aberta" x="13" y="16" width="6" height="3" />
+          <rect class="ponto ponto--1" x="12" y="17" width="2" height="1" />
+          <rect class="ponto ponto--2" x="15" y="17" width="2" height="1" />
+          <rect class="ponto ponto--3" x="18" y="17" width="2" height="1" />
+        </g>
       </g>
       <rect class="corpo" x="10" y="20" width="3" height="2" />
       <rect class="corpo" x="19" y="20" width="3" height="2" />
@@ -420,15 +463,16 @@ const falante = {
   },
 
   // No celular o som só toca depois de um áudio iniciado dentro de um toque.
-  // Toca-se um silêncio no mesmo elemento que depois toca as respostas; é
-  // refeito a cada toque porque há navegador que esquece a permissão.
+  // Toca-se um silêncio, uma única vez, no mesmo elemento que depois toca as
+  // respostas; liberado uma vez, ele segue liberado.
+  //
+  // Isto NUNCA pode acontecer junto com o microfone. Tocar áudio enquanto o
+  // reconhecimento de voz abre faz o iPhone entregar o microfone mudo: a página
+  // mostrava "ouvindo" e não ouvia nada. Por isso devolve uma promessa, e quem
+  // chama só abre o microfone depois que o silêncio terminou.
   destravar() {
+    if (this.destravado) return Promise.resolve();
     this.destravado = true;
-    if (this.ocupado()) return;
-    this.tocador.src = this.silencio;
-    this.tocador.play().catch(() => {});
-    // A síntese do navegador só é destravada se for ela a voz em uso: no
-    // iPhone, mexer nela junto com o microfone atrapalha o áudio comum.
     if (!this.servidor && this.sintese) {
       const u = new SpeechSynthesisUtterance("oi");
       u.lang = "pt-BR";
@@ -436,6 +480,14 @@ const falante = {
       speechSynthesis.resume();
       speechSynthesis.speak(u);
     }
+    return new Promise((pronto) => {
+      const fim = () => { this.tocador.onended = this.tocador.onerror = null; pronto(); };
+      this.tocador.onended = fim;
+      this.tocador.onerror = fim;
+      this.tocador.src = this.silencio;
+      this.tocador.play().catch(fim);
+      setTimeout(fim, 400);  // se o `ended` não vier, não fica esperando
+    });
   },
 
   // Faz algo quando a fala em curso acabar, ou já, se não há fala.
@@ -534,7 +586,7 @@ function abrirMicrofone() {
     }
   };
   r.onend = fechar;
-  try { r.start(); } catch (erro) { clearTimeout(teto); avisar("o microfone não abriu: " + erro.message, "erro"); return; }
+  try { r.start(); } catch (erro) { clearTimeout(teto); avisar("toque de novo para falar"); depurar("start: " + erro.message); return; }
   reconhecedor = r;
   concluirEscuta = fechar;
   ouvindo = true;
@@ -548,18 +600,19 @@ function abrirMicrofone() {
 // Tocar com ele falando interrompe a fala e já abre o microfone; tocar com ele
 // ouvindo encerra a escuta e envia a frase na hora.
 let tocou = false;
-$("rosto").addEventListener("click", () => {
+$("rosto").addEventListener("click", async () => {
   tocou = true;
-  // A ordem importa: calar primeiro e destravar depois. Ao contrário, o calar
-  // cancelava a fala que destrava a voz, e a resposta saía muda.
-  falante.calar();
-  falante.destravar();
   manterTelaAcesa();
   if (!ws || ws.readyState !== WebSocket.OPEN) return avisar("sem conexão com o servidor", "erro");
   if (!Reconhecedor) return avisar("este navegador não reconhece voz; use o chrome ou o safari", "erro", true);
-  // Segundo toque: envia já o que foi ouvido, sem esperar o silêncio.
+  // Segundo toque: envia já o que foi ouvido, sem esperar o silêncio. Nada de
+  // som aqui: o microfone está aberto.
   if (ouvindo) return concluirEscuta && concluirEscuta();
   if (emTurno && !falante.ocupado()) return;  // ainda pensando: espera
+  falante.calar();
+  // Só no primeiro toque: libera o som e espera ele terminar antes do
+  // microfone. Dos seguintes em diante o microfone abre direto.
+  await falante.destravar();
   abrirMicrofone();
 });
 
