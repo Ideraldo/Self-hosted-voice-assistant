@@ -255,11 +255,15 @@ function confuso() {
 const falante = {
   pendentes: 0,
   aoCalar: null,
+  // As falas em curso ficam guardadas aqui até terminarem. Sem uma referência
+  // viva o Chrome pode recolher o objeto no meio da frase, e aí a fala corta e
+  // o `onend` nunca chega.
+  vivas: new Set(),
   disponivel: "speechSynthesis" in window,
   ocupado() { return this.pendentes > 0; },
   voz() {
     const vozes = speechSynthesis.getVoices();
-    return vozes.find((v) => v.lang === "pt-BR") || vozes.find((v) => v.lang.startsWith("pt")) || null;
+    return vozes.find((v) => v.lang === "pt-BR") || vozes.find((v) => v.lang.replace("_", "-").startsWith("pt")) || null;
   },
   dizer(texto) {
     // Sem voz neste navegador, a resposta ao menos aparece: sumir com ela
@@ -270,34 +274,67 @@ const falante = {
     const voz = this.voz();
     if (voz) u.voice = voz;
     const fim = () => {
+      if (!this.vivas.delete(u)) return;  // `onend` e `onerror` podem vir os dois
       this.pendentes = Math.max(0, this.pendentes - 1);
       pintar();
       if (!this.pendentes && this.aoCalar) { const f = this.aoCalar; this.aoCalar = null; f(); }
     };
+    u.onstart = () => depurar("falando: " + texto);
     u.onend = fim;
-    u.onerror = fim;
+    u.onerror = (e) => {
+      // `canceled` e `interrupted` são a própria página calando a fala.
+      if (e.error !== "canceled" && e.error !== "interrupted") {
+        confuso();
+        // A resposta existe e a voz falhou: mostra o texto, senão ela se perde.
+        avisar(texto + "  (a voz falhou: " + e.error + ")", "erro", true);
+      }
+      fim();
+    };
+    this.vivas.add(u);
     this.pendentes += 1;
+    // O Chrome às vezes deixa a síntese "pausada" depois de um cancelamento, e
+    // aí toda fala entra na fila e nenhuma sai. Retomar antes de falar é barato.
+    speechSynthesis.resume();
     speechSynthesis.speak(u);
     pintar();
   },
   calar() {
     if (!this.disponivel) return;
+    const falava = this.pendentes > 0 || speechSynthesis.speaking || speechSynthesis.pending;
     this.pendentes = 0;
     this.aoCalar = null;
-    speechSynthesis.cancel();
+    this.vivas.clear();
+    // Só cancela se há o que cancelar: um `cancel()` seguido de `speak()` faz
+    // alguns navegadores engolirem a fala seguinte.
+    if (falava) speechSynthesis.cancel();
     pintar();
   },
-  // No iPhone a síntese só funciona depois de um gesto do usuário. Uma fala
-  // vazia dentro do toque destrava as seguintes.
+  // No celular a síntese só funciona depois de uma fala iniciada dentro de um
+  // toque. Uma fala vazia não conta em todo navegador; esta tem texto e volume
+  // zero, e é refeita a cada toque porque há navegador que esquece a permissão.
   destravar() {
-    if (this.disponivel && !this.destravado) {
-      this.destravado = true;
-      speechSynthesis.speak(new SpeechSynthesisUtterance(""));
-    }
+    if (!this.disponivel) return;
+    this.destravado = true;
+    if (this.ocupado()) return;
+    const u = new SpeechSynthesisUtterance("oi");
+    u.lang = "pt-BR";
+    u.volume = 0;
+    speechSynthesis.resume();
+    speechSynthesis.speak(u);
   },
   // Faz algo quando a fala em curso acabar, ou já, se não há fala.
   depois(f) { if (this.ocupado()) this.aoCalar = f; else f(); },
 };
+
+// A lista de vozes chega depois da página em vários navegadores. Pedir cedo faz
+// com que ela já esteja carregada na primeira resposta.
+if (falante.disponivel) {
+  speechSynthesis.getVoices();
+  speechSynthesis.addEventListener?.("voiceschanged", () => {
+    const vozes = speechSynthesis.getVoices();
+    depurar(vozes.length + " vozes; pt: " + (falante.voz()?.name || "nenhuma"));
+  });
+}
 
 // ---------- a voz de entrada ----------
 
@@ -312,7 +349,7 @@ const ESCUTA_MAXIMA_MS = 20000;
 
 function abrirMicrofone() {
   if (!Reconhecedor || ouvindo) return;
-  falante.calar();  // senão o microfone ouve a própria resposta
+  if (falante.ocupado()) falante.calar();  // senão o microfone ouve a própria resposta
   const r = new Reconhecedor();
   r.lang = "pt-BR";
   // Parciais ligadas, e o texto é sempre a soma de tudo o que chegou. Esperar
@@ -372,6 +409,9 @@ function abrirMicrofone() {
 let tocou = false;
 $("rosto").addEventListener("click", () => {
   tocou = true;
+  // A ordem importa: calar primeiro e destravar depois. Ao contrário, o calar
+  // cancelava a fala que destrava a voz, e a resposta saía muda.
+  falante.calar();
   falante.destravar();
   manterTelaAcesa();
   if (!ws || ws.readyState !== WebSocket.OPEN) return avisar("sem conexão com o servidor", "erro");
@@ -488,7 +528,7 @@ function enviar(texto) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return avisar("sem conexão com o servidor", "erro");
   if (emTurno) return;
   depurar("enviei: " + texto);
-  falante.calar();
+  if (falante.ocupado()) falante.calar();
   emTurno = true;
   ws.send(JSON.stringify({ type: "utterance", text: texto }));
 }
