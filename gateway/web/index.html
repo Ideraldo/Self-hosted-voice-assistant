@@ -54,86 +54,115 @@
   }
   #rosto:focus-visible { outline: 2px solid var(--corpo); outline-offset: -6px; }
   .face {
-    width: min(92vw, calc(88vh * 32 / 24));
-    filter: drop-shadow(0 0 1.2px rgba(56, 224, 255, .55));
-    transition: opacity 400ms ease;
+    width: min(92vw, calc(88vh * 32 / 25));
+    filter: drop-shadow(0 0 1.2px rgba(56, 224, 255, .5));
+    transition: opacity 400ms ease, transform 140ms cubic-bezier(.3, 1.6, .5, 1);
   }
-  .corpo, .lampada { fill: var(--corpo); }
-  .visor { fill: var(--visor); }
-  .boca rect { fill: var(--visor); }
-  .lampada-acesa, .onda { fill: var(--aceso); opacity: 0; }
-  .lampada-acesa { transition: opacity 180ms; }
-  .olho rect { fill: var(--olho); transition: fill 200ms; }
-  .bicho, .tilt, .olhar, .olho-normal, .boca-linha, .boca-aberta, .ponto {
-    transform-box: fill-box; transform-origin: center;
-  }
-  .bicho { transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
+  /* O toque afunda o boneco um instante: é a resposta mais rápida que existe,
+     e vem antes de qualquer estado mudar. */
+  .toque .face { transform: scale(.94); }
+
+  .corpo { fill: var(--corpo); }
+  .sombra { fill: #1fb3d1; }
+  .brilho { fill: #a9f3ff; }
+  .tela { fill: var(--visor); }
+  .olho rect, .boca rect { fill: var(--olho); transition: fill 200ms; }
+  .bochecha { fill: #ff8fb0; opacity: .85; transition: opacity 300ms; }
+  .lampada { fill: var(--corpo); transition: fill 180ms; }
+  .onda { fill: var(--aceso); opacity: 0; }
+
+  .bicho, .tilt, .olhar, .olho-normal, .boca-aberta, .ponto { transform-box: fill-box; transform-origin: center; }
+  .antena { transform-box: fill-box; transform-origin: 50% 100%; }
+  .bicho { transition: transform 260ms cubic-bezier(.3, 1.6, .5, 1); }
   .tilt { transition: transform 380ms cubic-bezier(.22, 1, .36, 1); }
   .olhar { transition: transform 300ms cubic-bezier(.22, 1, .36, 1); }
-  .olho-normal { transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
-  .boca-aberta, .ponto { opacity: 0; }
-  .boca-linha, .boca-aberta, .ponto { transition: opacity 120ms; }
+  .olho-normal { transition: transform 240ms cubic-bezier(.3, 1.6, .5, 1), opacity 120ms; }
+  .olho-feliz, .olho-fechado, .boca-aberta, .boca-o, .ponto { opacity: 0; }
+  .olho-feliz, .olho-fechado, .sorriso, .boca-aberta, .boca-o, .ponto { transition: opacity 120ms; }
 
   /* Cada estado tem um sinal que se lê de longe, sem legenda:
-       repouso   apagado, respirando
+       repouso   sorrindo, respirando, espiando para os lados
        ouvindo   antena amarela soltando ondas, olhos amarelos e arregalados
        pensando  olhos para cima, três pontos correndo na boca
        falando   boca abrindo e fechando
+       alegre    olhos em arco e um pulinho, logo depois de responder
      A cor quente só aparece quando o microfone está aberto. */
 
-  /* repouso */
-  [data-state="idle"] .face { opacity: .5; }
-  [data-state="idle"] .bicho { animation: respirar 5.5s ease-in-out infinite; }
-  [data-state="idle"] .olho-normal { animation: piscar 6.2s steps(1) infinite; }
+  /* repouso: vivo mesmo parado. A antena balança, ele espia para os lados e
+     pisca; é onde passa quase o tempo todo, e é onde o carisma mora. */
+  [data-state="idle"] .face { opacity: .78; }
+  [data-state="idle"] .bicho { animation: respirar 4.6s ease-in-out infinite; }
+  [data-state="idle"] .antena { animation: balanco 4.6s ease-in-out infinite; }
+  [data-state="idle"] .olhar { animation: espiar 9s steps(1) infinite; }
+  [data-state="idle"] .olho-normal { animation: piscar 5.4s steps(1) infinite; }
 
-  /* ouvindo: ele se estica, a antena acende e solta ondas, os olhos ficam
-     amarelos. Três sinais ao mesmo tempo porque é o estado que mais importa
-     saber: é quando vale a pena falar. */
-  [data-state="listening"] .bicho { transform: translateY(-3%); }
-  [data-state="listening"] .lampada-acesa { opacity: 1; }
-  [data-state="listening"] .olho rect { fill: var(--aceso); }
-  [data-state="listening"] .olho-normal { transform: scaleY(1.25); }
+  /* ouvindo: se estica na direção de quem fala, antena acesa soltando ondas,
+     olhos amarelos e grandes, boca em "o" de atenção. */
+  [data-state="listening"] .bicho { transform: translateY(-3%) scale(1.03); }
+  [data-state="listening"] .lampada, [data-state="listening"] .olho rect { fill: var(--aceso); }
+  [data-state="listening"] .olho-normal { transform: scale(1.12, 1.3); }
   [data-state="listening"] .onda { animation: onda 1.2s steps(1) infinite; }
   [data-state="listening"] .onda--2 { animation-delay: .3s; }
   [data-state="listening"] .onda--3 { animation-delay: .6s; }
+  [data-state="listening"] .sorriso { opacity: 0; }
+  [data-state="listening"] .boca-o { opacity: 1; }
 
-  /* pensando: olha para cima e para os lados, e a boca vira reticências */
+  /* pensando: olha para cima e para os lados, cabeça de lado, reticências */
+  [data-state="thinking"] .tilt { transform: rotate(-4deg); }
   [data-state="thinking"] .olhar { animation: vaguear 2.4s steps(1) infinite; }
-  [data-state="thinking"] .boca-linha { opacity: 0; }
+  [data-state="thinking"] .antena { animation: balanco 1.2s ease-in-out infinite; }
+  [data-state="thinking"] .sorriso { opacity: 0; }
   [data-state="thinking"] .ponto { animation: reticencias 1.05s steps(1) infinite; }
   [data-state="thinking"] .ponto--2 { animation-delay: .35s; }
   [data-state="thinking"] .ponto--3 { animation-delay: .7s; }
 
-  /* falando: a linha da boca some e entra a boca aberta, que abre e fecha em
-     passos irregulares. Regular demais parece metrônomo, não fala. */
-  [data-state="speaking"] .boca-linha { opacity: 0; }
+  /* falando: a boca abre e fecha em passos irregulares (regular demais parece
+     metrônomo) e o corpo acompanha com um balanço. */
+  [data-state="speaking"] .sorriso { opacity: 0; }
   [data-state="speaking"] .boca-aberta { opacity: 1; animation: falar 900ms steps(1) infinite; }
   [data-state="speaking"] .bicho { animation: balancar 900ms steps(2) infinite; }
+  [data-state="speaking"] .antena { animation: balanco 900ms ease-in-out infinite; }
 
-  /* Algo deu errado: a cabeça inclina e um olho fecha pela metade. */
-  [data-emotion="confused"] .tilt { transform: rotate(5deg); }
+  /* alegre: olhos em arco e dois pulinhos. A página põe esta emoção por um
+     instante quando ele acaba de responder. */
+  [data-emotion="happy"] .olho-normal { opacity: 0; animation: none; }
+  [data-emotion="happy"] .olho-feliz { opacity: 1; }
+  [data-emotion="happy"] .bochecha { opacity: 1; }
+  [data-emotion="happy"] .bicho { animation: pulo 420ms cubic-bezier(.3, 1.6, .5, 1) 2; }
+
+  /* Algo deu errado: a cabeça inclina, um olho fecha pela metade, as
+     bochechas somem. */
+  [data-emotion="confused"] .tilt { transform: rotate(6deg); }
   [data-emotion="confused"] .olho--dir .olho-normal { transform: scaleY(.5) translateY(50%); animation: none; }
+  [data-emotion="confused"] .bochecha { opacity: 0; }
 
-  /* Sem servidor: apagado e de olhos fechados, em vez de mentir um estado. */
-  [data-conexao="offline"] .face { opacity: .18; }
-  [data-conexao="offline"] .bicho { animation: none; }
-  [data-conexao="offline"] .olho-normal { animation: none; transform: scaleY(.25); }
+  /* Sem servidor: dormindo, em vez de mentir um estado. */
+  [data-conexao="offline"] .face { opacity: .3; }
+  [data-conexao="offline"] .bicho, [data-conexao="offline"] .antena, [data-conexao="offline"] .olhar { animation: none; }
+  [data-conexao="offline"] .olho-normal { opacity: 0; animation: none; }
+  [data-conexao="offline"] .olho-fechado { opacity: 1; }
+  [data-conexao="offline"] .bochecha { opacity: 0; }
 
-  @keyframes respirar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5%); } }
-  @keyframes piscar { 0%, 93%, 100% { transform: scaleY(1); } 94% { transform: scaleY(.25); } }
+  @keyframes respirar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.8%); } }
+  @keyframes balanco { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+  @keyframes espiar {
+    0%, 38%, 52%, 100% { transform: translate(0, 0); } 40%, 45% { transform: translate(-9%, 0); } 46%, 51% { transform: translate(9%, 0); }
+  }
+  @keyframes piscar { 0%, 92%, 96%, 100% { transform: scaleY(1); } 93%, 95% { transform: scaleY(.2); } }
   @keyframes onda { 0%, 100% { opacity: 0; } 20%, 55% { opacity: 1; } }
   @keyframes vaguear {
     0%, 100% { transform: translate(0, -25%); } 35% { transform: translate(-10%, -25%); } 70% { transform: translate(10%, -25%); }
   }
-  @keyframes reticencias { 0%, 100% { opacity: .15; } 30% { opacity: 1; } 60% { opacity: .15; } }
+  @keyframes reticencias { 0%, 100% { opacity: .2; } 30% { opacity: 1; } 60% { opacity: .2; } }
   @keyframes falar {
     0% { transform: scaleY(.34); } 14% { transform: scaleY(1); } 30% { transform: scaleY(.67); }
     44% { transform: scaleY(1); } 58% { transform: scaleY(.34); } 72% { transform: scaleY(.67); }
     86% { transform: scaleY(1); } 100% { transform: scaleY(.34); }
   }
-  @keyframes balancar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1%); } }
+  @keyframes balancar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.2%); } }
+  @keyframes pulo { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-7%); } }
   @media (prefers-reduced-motion: reduce) {
-    .bicho, .olhar, .olho-normal, .boca-aberta, .ponto, .onda { animation: none !important; }
+    .bicho, .antena, .olhar, .olho-normal, .boca-aberta, .ponto, .onda { animation: none !important; }
   }
 
   /* ---------- o aviso: uma linha que aparece e some ---------- */
@@ -183,37 +212,75 @@
 <body data-state="idle" data-emotion="neutral" data-conexao="offline">
 
 <button type="button" id="rosto" aria-label="Falar com o Ideraldinho">
-  <svg class="face" viewBox="0 0 32 24" shape-rendering="crispEdges" aria-hidden="true">
+  <svg class="face" viewBox="0 0 32 25" shape-rendering="crispEdges" aria-hidden="true">
     <g class="bicho">
       <g class="tilt">
-        <rect class="corpo" x="15" y="3" width="2" height="3" />
-        <rect class="lampada" x="14" y="1" width="4" height="2" />
-        <rect class="lampada-acesa" x="14" y="1" width="4" height="2" />
+        <!-- antena: balança sozinha, e a bolinha acende quando ele ouve -->
+        <g class="antena">
+          <rect class="corpo" x="15" y="3" width="2" height="3" />
+          <rect class="lampada" x="15" y="0" width="2" height="3" />
+          <rect class="lampada" x="14" y="1" width="4" height="1" />
+        </g>
         <!-- ondas da antena: três pares que acendem de dentro para fora -->
-        <rect class="onda onda--1" x="12" y="1" width="1" height="2" />
-        <rect class="onda onda--1" x="19" y="1" width="1" height="2" />
+        <rect class="onda onda--1" x="12" y="0" width="1" height="3" />
+        <rect class="onda onda--1" x="19" y="0" width="1" height="3" />
         <rect class="onda onda--2" x="10" y="0" width="1" height="4" />
         <rect class="onda onda--2" x="21" y="0" width="1" height="4" />
-        <rect class="onda onda--3" x="8" y="0" width="1" height="4" />
-        <rect class="onda onda--3" x="23" y="0" width="1" height="4" />
-        <rect class="corpo" x="7" y="6" width="18" height="14" />
-        <rect class="corpo" x="6" y="7" width="20" height="12" />
-        <rect class="visor" x="8" y="9" width="16" height="6" />
+        <rect class="onda onda--3" x="8" y="0" width="1" height="5" />
+        <rect class="onda onda--3" x="23" y="0" width="1" height="5" />
+
+        <!-- corpo: três retângulos dão o canto arredondado em dois degraus -->
+        <rect class="corpo" x="9" y="6" width="14" height="16" />
+        <rect class="corpo" x="8" y="7" width="16" height="14" />
+        <rect class="corpo" x="7" y="8" width="18" height="12" />
+        <!-- um fio de luz em cima e uma sombra embaixo: dois tons bastam para
+             ele deixar de parecer um ícone chapado -->
+        <rect class="brilho" x="10" y="7" width="5" height="1" />
+        <rect class="sombra" x="9" y="21" width="14" height="1" />
+        <rect class="sombra" x="8" y="20" width="16" height="1" />
+
+        <!-- a tela do rosto -->
+        <rect class="tela" x="10" y="9" width="12" height="10" />
+        <rect class="tela" x="9" y="10" width="14" height="8" />
+
+        <!-- olhos: o normal, o alegre (arco) e o fechado ocupam o mesmo lugar -->
         <g class="olhar">
-          <g class="olho olho--esq"><rect class="olho-normal" x="10" y="10" width="3" height="4" /></g>
-          <g class="olho olho--dir"><rect class="olho-normal" x="19" y="10" width="3" height="4" /></g>
+          <g class="olho olho--esq">
+            <rect class="olho-normal" x="11" y="11" width="3" height="4" />
+            <g class="olho-feliz">
+              <rect x="11" y="13" width="1" height="1" /><rect x="12" y="12" width="1" height="1" /><rect x="13" y="13" width="1" height="1" />
+            </g>
+            <rect class="olho-fechado" x="11" y="13" width="3" height="1" />
+          </g>
+          <g class="olho olho--dir">
+            <rect class="olho-normal" x="18" y="11" width="3" height="4" />
+            <g class="olho-feliz">
+              <rect x="18" y="13" width="1" height="1" /><rect x="19" y="12" width="1" height="1" /><rect x="20" y="13" width="1" height="1" />
+            </g>
+            <rect class="olho-fechado" x="18" y="13" width="3" height="1" />
+          </g>
         </g>
+
+        <!-- bochechas -->
+        <rect class="bochecha" x="10" y="16" width="2" height="1" />
+        <rect class="bochecha" x="20" y="16" width="2" height="1" />
+
         <!-- boca: uma peça por estado, no mesmo lugar -->
         <g class="boca">
-          <rect class="boca-linha" x="13" y="17" width="6" height="1" />
-          <rect class="boca-aberta" x="13" y="16" width="6" height="3" />
-          <rect class="ponto ponto--1" x="12" y="17" width="2" height="1" />
-          <rect class="ponto ponto--2" x="15" y="17" width="2" height="1" />
-          <rect class="ponto ponto--3" x="18" y="17" width="2" height="1" />
+          <g class="sorriso">
+            <rect x="14" y="16" width="1" height="1" /><rect x="15" y="17" width="2" height="1" /><rect x="17" y="16" width="1" height="1" />
+          </g>
+          <rect class="boca-o" x="15" y="16" width="2" height="2" />
+          <rect class="boca-aberta" x="14" y="15" width="4" height="3" />
+          <rect class="ponto ponto--1" x="13" y="16" width="1" height="1" />
+          <rect class="ponto ponto--2" x="16" y="16" width="1" height="1" />
+          <rect class="ponto ponto--3" x="19" y="16" width="1" height="1" />
         </g>
       </g>
-      <rect class="corpo" x="10" y="20" width="3" height="2" />
-      <rect class="corpo" x="19" y="20" width="3" height="2" />
+
+      <!-- pés: fora do `tilt`, para a cabeça inclinar sem sair do chão -->
+      <rect class="corpo" x="11" y="22" width="3" height="2" />
+      <rect class="corpo" x="18" y="22" width="3" height="2" />
     </g>
   </svg>
 </button>
@@ -284,7 +351,18 @@ function depurar(texto) { if (DEBUG) avisar(texto, "", true); }
 let estadoGateway = "idle";
 let ouvindo = false;
 function pintar() {
-  corpo.dataset.state = ouvindo ? "listening" : falante.ocupado() ? "speaking" : estadoGateway;
+  const antes = corpo.dataset.state;
+  const agora = ouvindo ? "listening" : falante.ocupado() ? "speaking" : estadoGateway;
+  corpo.dataset.state = agora;
+  // Acabou de responder: fica contente um instante. É o que faz ele parecer
+  // alguém que gostou de ajudar, e não um alto-falante que desligou.
+  if (antes === "speaking" && agora === "idle") alegre();
+}
+
+function alegre() {
+  corpo.dataset.emotion = "happy";
+  clearTimeout(emocaoTimer);
+  emocaoTimer = setTimeout(() => { corpo.dataset.emotion = "neutral"; }, 1500);
 }
 
 let emocaoTimer = null;
@@ -602,6 +680,8 @@ function abrirMicrofone() {
 let tocou = false;
 $("rosto").addEventListener("click", async () => {
   tocou = true;
+  corpo.classList.add("toque");
+  setTimeout(() => corpo.classList.remove("toque"), 140);
   manterTelaAcesa();
   if (!ws || ws.readyState !== WebSocket.OPEN) return avisar("sem conexão com o servidor", "erro");
   if (!Reconhecedor) return avisar("este navegador não reconhece voz; use o chrome ou o safari", "erro", true);
