@@ -22,6 +22,8 @@ concurrency:
 jobs:
   compilar:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # publicar o binario na release `caixinha`
     steps:
       - uses: actions/checkout@v4
       - name: Compilar com ESP-IDF
@@ -36,3 +38,14 @@ jobs:
           name: ideraldinho-caixinha
           path: firmware/build/ideraldinho-caixinha.bin
           if-no-files-found: error
+      # Na main, o binario vai para uma release de endereco fixo: e de la que o
+      # passo a passo de gravacao baixa, sem precisar de login nem de zip.
+      - name: Publicar na release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view caixinha >/dev/null 2>&1 || gh release create caixinha \
+            --title "Firmware da caixinha" \
+            --notes "Binario mais recente do firmware (firmware/), compilado pelo CI. Como gravar: docs/firmware.md"
+          gh release upload caixinha firmware/build/ideraldinho-caixinha.bin --clobber

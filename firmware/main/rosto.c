@@ -43,7 +43,8 @@ static lv_obj_t *caixa(lv_obj_t *pai)
     lv_obj_remove_style_all(o);
     lv_obj_set_size(o, 480, 480);
     lv_obj_set_pos(o, 0, 0);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(o, false);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -55,14 +56,14 @@ static lv_obj_t *ret(lv_obj_t *pai, int x, int y, int w, int h, uint32_t cor)
     lv_obj_set_size(o, w * U, h * U);
     lv_obj_set_style_bg_color(o, lv_color_hex(cor), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(o, false);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
 static void ver(lv_obj_t *o, bool visivel)
 {
-    if (visivel) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(o, !visivel);
 }
 
 static void cor(lv_obj_t *o, uint32_t c)
@@ -80,7 +81,7 @@ static void montar(void)
     lv_obj_t *tela = lv_screen_active();
     lv_obj_set_style_bg_color(tela, lv_color_hex(COR_FUNDO), 0);
     lv_obj_set_style_bg_opa(tela, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(tela, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(tela, false);
 
     s_bicho = caixa(tela);
 
@@ -258,7 +259,7 @@ void rosto_iniciar(void (*ao_toque)(void))
     montar();
     // Uma camada invisivel por cima de tudo: a tela inteira e o botao.
     lv_obj_t *botao = caixa(lv_screen_active());
-    lv_obj_add_flag(botao, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(botao, true);
     lv_obj_add_event_cb(botao, ao_pressionar, LV_EVENT_PRESSED, NULL);
     lv_timer_create(quadro, QUADRO_MS, NULL);
     bsp_display_unlock();
