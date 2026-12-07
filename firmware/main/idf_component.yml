@@ -1,0 +1,13 @@
+# Versoes presas nas que compilaram no CI em 06/12/2026: a placa ainda nao
+# existe na mesa, e uma atualizacao silenciosa de biblioteca seria um defeito
+# a mais para procurar no dia em que ela chegar.
+dependencies:
+  idf: ">=5.5"
+  # O pacote oficial da placa: tela CO5300, toque, ES8311 (falante) e ES7210
+  # (microfones). Os pinos ficam por conta de quem fabricou.
+  waveshare/esp32_s3_touch_amoled_2_16:
+    version: "2.0.2"
+  lvgl/lvgl:
+    version: "~9.6.0"
+    public: true
+  espressif/esp_websocket_client: "~1.8.0"

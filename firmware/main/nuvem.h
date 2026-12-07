@@ -1,0 +1,35 @@
+// Tudo o que cruza a rede: o WebSocket da conversa (/ws), a transcricao
+// (/stt) e a voz (/tts). Sao os mesmos tres enderecos que o cliente web usa.
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "ajustes.h"
+
+typedef enum {
+    NUVEM_CONECTOU,   // o gateway aceitou o token
+    NUVEM_CAIU,
+    NUVEM_RECUSOU,    // token errado: tentar de novo nao resolve
+    NUVEM_ESTADO,     // idle | thinking | speaking, vindo do gateway
+    NUVEM_FALA,       // uma frase para dizer em voz alta
+    NUVEM_ERRO,
+} nuvem_tipo_t;
+
+typedef struct {
+    nuvem_tipo_t tipo;
+    bool parado;           // NUVEM_ESTADO: o turno terminou
+    bool espera_resposta;  // NUVEM_ESTADO: o gateway fez uma pergunta
+    char *texto;           // NUVEM_FALA: e de quem recebe, que da free()
+} nuvem_evento_t;
+
+typedef void (*nuvem_ao_evento_t)(const nuvem_evento_t *evento);
+
+void nuvem_iniciar(const ajustes_t *ajustes, nuvem_ao_evento_t ao_evento);
+bool nuvem_enviar_frase(const char *texto);
+
+// Manda o audio gravado e devolve o texto (free() por conta de quem chama).
+// NULL = falhou; "" = nao havia fala.
+char *nuvem_transcrever(const int16_t *pcm, size_t amostras);
+
+// Pede a voz da frase e toca conforme chega. `*parar` interrompe no meio.
+bool nuvem_falar(const char *texto, volatile bool *parar);
