@@ -1,0 +1,10 @@
+dependencies:
+  idf: ">=5.5"
+  # O pacote oficial da placa: tela CO5300, toque, ES8311 (falante) e ES7210
+  # (microfones). Os pinos ficam por conta de quem fabricou.
+  waveshare/esp32_s3_touch_amoled_2_16:
+    version: "^2.0.1"
+  lvgl/lvgl:
+    version: "9.*"
+    public: true
+  espressif/esp_websocket_client: "^1.2.0"
