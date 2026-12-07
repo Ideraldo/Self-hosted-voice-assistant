@@ -51,6 +51,7 @@ Start here, then follow the topic:
 | [`docs/decisions.md`](docs/decisions.md) | where the build diverged from it, and why |
 | [`docs/diario-de-bordo.md`](docs/diario-de-bordo.md) | the narrative: doubts, attempts, what broke |
 | [`docs/repository-structure.md`](docs/repository-structure.md) | what each folder is for |
+| [`docs/firmware.md`](docs/firmware.md) | the desk device (ESP32-S3): flashing, first setup, what is still untested |
 | [`docs/arquitetura.md`](docs/arquitetura.md) | the whole application in diagrams: processes, a turn, the protocol, deployment |
 | [`docs/proximos-passos.md`](docs/proximos-passos.md) | the work queue: what can move now, what waits for the VPS, the hardware or a decision |
 

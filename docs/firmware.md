@@ -28,8 +28,8 @@ curl.exe -L -o ideraldinho-caixinha.bin https://github.com/Ideraldo/Self-hosted-
 python -m esptool --chip esp32s3 write_flash 0x0 ideraldinho-caixinha.bin
 ```
 
-O `esptool` acha a porta sozinho. Se ele não achar a placa: segure **BOOT**,
-aperte e solte **PWR**, solte **BOOT**, e rode o comando de novo.
+O `esptool` acha a porta sozinho. Se ele não achar a placa, tire o cabo, segure
+**BOOT**, ligue o cabo de novo com o botão apertado, solte e repita o comando.
 
 Para voltar ao programa de fábrica, o binário está no repositório da Waveshare
 (`ESP32-S3-Touch-AMOLED-2.16`, pasta `firmware/`) e se grava do mesmo jeito.
