@@ -96,6 +96,13 @@ class GatewayConfig:
     # estar em outro comodo. Enquanto a Pi nao existe, o nome nao casa com nada
     # e a escolha cai para o aparelho ativo, como antes.
     spotify_device: str = os.getenv("SPOTIFY_DEVICE", "Ideraldinho")
+    # Previsao do tempo (Open-Meteo, sem chave) e relogio. WEATHER_CITY e a
+    # cidade de casa: vale quando a pergunta nao diz cidade. "off" desliga a
+    # previsao. TIMEZONE e o fuso em que "que horas sao" e respondido -- o do
+    # servidor nao serve, porque a VPS pode estar em UTC.
+    weather_city: str = os.getenv("WEATHER_CITY", "Sao Paulo")
+    weather_country: str = os.getenv("WEATHER_COUNTRY", "BR")
+    timezone: str = os.getenv("TIMEZONE", "America/Sao_Paulo")
     # Busca na internet. O padrao nao exige chave nem conta: e a resposta a um
     # modelo de 8B que alucina (D20), e cobrar cadastro para isso funcionar
     # seria trocar um problema por outro. `brave` existe para quem quiser

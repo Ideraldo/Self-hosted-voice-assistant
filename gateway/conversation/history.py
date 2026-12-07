@@ -38,7 +38,12 @@ SYSTEM_PROMPT = (
     "Quando a busca na internet devolver trechos, responda em UMA ou DUAS frases "
     "faladas usando o que os trechos dizem. Nunca leia a lista, nunca leia "
     "endereco de site, e diga a fonte pelo nome quando ela importar. Se os "
-    "trechos nao responderem, diga que nao achou."
+    "trechos nao responderem, diga que nao achou. "
+    # A previsao devolve uma linha por dia da semana inteira. Sem esta regra o
+    # modelo le os sete dias para quem perguntou so de amanha.
+    "Quando a previsao do tempo devolver varios dias, responda so o dia que foi "
+    "perguntado, em uma frase, com os numeros que vieram. Para saber a data ou a "
+    "hora, chame a ferramenta de data e hora: voce nao sabe que dia e hoje."
 )
 
 

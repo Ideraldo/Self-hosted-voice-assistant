@@ -30,6 +30,7 @@ from gateway.tts.voz import VozDoServidor, VozIndisponivel  # noqa: E402
 from gateway.tools import (  # noqa: E402
     Brave,
     DuckDuckGo,
+    Clima,
     Leitor,
     SearchProvider,
     SpotifyClient,
@@ -165,6 +166,20 @@ def build_search() -> SearchProvider | None:
     return None
 
 
+def build_clima() -> Clima | None:
+    """A previsao do tempo, ou None se foi desligada.
+
+    Ligada por padrao: nao pede chave nem conta, entao nao ha instalacao em
+    que ela nao possa funcionar.
+    """
+    cidade = config.weather_city.strip()
+    if cidade.lower() in ("", "off", "none"):
+        logging.info("clima: desligado por configuracao")
+        return None
+    logging.info("clima: open-meteo, cidade de casa %s", cidade)
+    return Clima(cidade_padrao=cidade, pais=config.weather_country.upper())
+
+
 def build_leitor() -> Leitor | None:
     """O leitor da primeira página, ou None se ninguém pediu.
 
@@ -189,6 +204,7 @@ logging.info(
 spotify = build_spotify()
 search = build_search()
 leitor = build_leitor() if search is not None else None
+clima = build_clima()
 
 
 @app.get("/health")
@@ -200,6 +216,7 @@ async def health() -> dict[str, str]:
         "spotify": "on" if spotify is not None else "off",
         "busca": getattr(search, "nome", "off"),
         "leitura": "on" if leitor is not None else "off",
+        "clima": clima.cidade_padrao if clima is not None else "off",
         "voz_web": voz.nome if voz is not None else "off",
         "ouvido_web": ouvido.nome if ouvido is not None else "off",
     }
@@ -298,6 +315,8 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         spotify=spotify,
         search=search,
         leitor=leitor,
+        clima=clima,
+        fuso=config.timezone,
         # Com reserva, quem tenta de novo é o `FallbackProvider`, no outro
         # provedor; repetir a fila inteira aqui pagaria as duas esperas em dobro.
         llm_retries=config.llm_retries if config.llm_fallback is None else 0,
