@@ -176,6 +176,26 @@ serve a busca.
 
 ---
 
+## Previsão do tempo e relógio
+
+`previsao_do_tempo` consulta a Open-Meteo (sem chave e sem conta, uma chamada
+`httpx`) e `data_e_hora` lê o relógio no fuso de `TIMEZONE`. As duas rodam no
+gateway e são **não terminais**, como a busca: devolvem material e o modelo
+redige a frase.
+
+Existem porque a busca não serve para isso. Na VPS os buscadores gratuitos
+recusam IP de datacenter, então "qual a temperatura amanhã" ficava sem resposta
+(06/12/2026); e o prompt de sistema é fixo por causa do cache, então o modelo
+não sabe que dia é hoje.
+
+| variável | padrão | o que faz |
+|---|---|---|
+| `WEATHER_CITY` | `Sao Paulo` | cidade usada quando a pergunta não diz cidade; `off` desliga a previsão |
+| `WEATHER_COUNTRY` | `BR` | entre cidades de mesmo nome, ganha a deste país |
+| `TIMEZONE` | `America/Sao_Paulo` | fuso de "que horas são" |
+
+O `/health` mostra `clima` com a cidade de casa, ou `off`.
+
 ## Busca na internet
 
 `ddgs` (DuckDuckGo) é o padrão e não precisa de chave, conta nem cartão;

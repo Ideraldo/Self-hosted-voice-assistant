@@ -14,3 +14,5 @@ httpx
 python-dotenv
 # busca na internet sem chave (D24); o provedor Brave usa so httpx
 ddgs
+# fusos horarios para o relogio (data_e_hora): a imagem slim nao traz o banco
+tzdata

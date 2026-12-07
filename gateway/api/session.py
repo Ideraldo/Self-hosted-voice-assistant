@@ -34,12 +34,15 @@ from gateway.llm.base import LLMProvider
 from gateway.timing import Turn
 from gateway.tools import (
     DEVICE_TOOLS,
+    CLIMA_TOOL_NAMES,
+    CLIMA_TOOLS,
     SEARCH_TOOL_NAMES,
     SEARCH_TOOLS,
     SPOTIFY_TOOL_NAMES,
     SPOTIFY_TOOLS,
     TERMINAL_TOOLS,
     executar_busca,
+    executar_clima,
     executar_spotify,
 )
 
@@ -161,6 +164,8 @@ class Session:
         search: object | None = None,
         leitor: object | None = None,
         llm_retries: int = 0,
+        clima: object | None = None,
+        fuso: str = "America/Sao_Paulo",
     ) -> None:
         self._ws = websocket
         self._llm = llm
@@ -174,10 +179,15 @@ class Session:
         # O leitor só faz sentido com busca: é ela que produz a URL. Sem
         # provedor ele fica pendurado sem nunca ser chamado, e tudo bem.
         self._leitor = leitor
+        self._clima = clima
+        self._fuso = fuso
         self._tools = (
             DEVICE_TOOLS
             + (SPOTIFY_TOOLS if spotify is not None else [])
             + (SEARCH_TOOLS if search is not None else [])
+            # O relogio vai sempre: nao depende de rede. A previsao so e
+            # declarada com cliente, pelo mesmo motivo do Spotify (D19).
+            + [t for t in CLIMA_TOOLS if clima is not None or t.name == "data_e_hora"]
         )
         # Ver `_pedir_resposta`. Vale por um turno só: `_turn` zera no começo.
         self._expects_reply = False
@@ -501,6 +511,8 @@ class Session:
         """Entrega a chamada a quem a executa, pelo nome (seção 5, regra 3)."""
         if nome in SEARCH_TOOL_NAMES:
             return await executar_busca(self._search, nome, args, self._leitor)
+        if nome in CLIMA_TOOL_NAMES:
+            return await executar_clima(self._clima, nome, args, self._fuso)
         if nome in SPOTIFY_TOOL_NAMES:
             # O gateway executa: o segredo mora aqui.
             return await executar_spotify(self._spotify, nome, args)
