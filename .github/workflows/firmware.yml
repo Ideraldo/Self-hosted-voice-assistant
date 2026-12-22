@@ -48,4 +48,7 @@ jobs:
           gh release view caixinha >/dev/null 2>&1 || gh release create caixinha \
             --title "Firmware da caixinha" \
             --notes "Binario mais recente do firmware (firmware/), compilado pelo CI. Como gravar: docs/firmware.md"
-          gh release upload caixinha firmware/build/ideraldinho-caixinha.bin --clobber
+          # O completo cobre a NVS (Wi-Fi e token) com vazio; o de atualizacao e
+          # so o programa, gravado em 0x10000, e preserva a configuracao.
+          cp firmware/build/ideraldinho.bin ideraldinho-atualizacao.bin
+          gh release upload caixinha firmware/build/ideraldinho-caixinha.bin ideraldinho-atualizacao.bin --clobber

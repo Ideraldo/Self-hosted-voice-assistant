@@ -36,6 +36,17 @@ O `esptool` acha a porta sozinho. Se ele não achar a placa, tire o cabo, segure
 Para voltar ao programa de fábrica, o binário está no repositório da Waveshare
 (`ESP32-S3-Touch-AMOLED-2.16`, pasta `firmware/`) e se grava do mesmo jeito.
 
+### Atualizar sem perder a configuração
+
+O arquivo completo apaga o Wi-Fi e o token gravados na placa. Depois da primeira
+vez, use o de atualização, que vai em **0x10000**:
+
+```powershell
+cd $HOME\Downloads
+curl.exe -L -o ideraldinho-atualizacao.bin https://github.com/Ideraldo/Self-hosted-voice-assistant/releases/download/caixinha/ideraldinho-atualizacao.bin
+python -m esptool --chip esp32s3 write-flash 0x10000 ideraldinho-atualizacao.bin
+```
+
 ## Primeira configuração
 
 Sem configuração, a caixinha vira um ponto de acesso e mostra na tela o nome da
