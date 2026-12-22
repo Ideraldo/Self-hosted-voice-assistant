@@ -1,20 +1,32 @@
 #include "assistente.h"
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include "chamado.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/task.h"
+#include "esp_timer.h"
 #include "nuvem.h"
 #include "rosto.h"
 #include "som.h"
+#include "voz.h"
 
 #define GRAVACAO_MAXIMA_S 20
 #define RESPOSTA_MAXIMA_MS 45000  // sem noticia do gateway por isto: desiste do turno
 
-typedef enum { EV_TOQUE, EV_NUVEM, EV_BIPE } origem_t;
+// Certeza minima para acordar. Subir se ele acordar sozinho, descer se nao
+// atender; o debug mostra a certeza de cada quase.
+#define CERTEZA 0.70f
+#define ANTES_MS 1500             // o nome entra na gravacao: ajuda o Whisper e confirma a chamada
+#define PRIORIDADE_ESCUTANDO 7    // acima da tela: desenhar nao pode comer pedacos do microfone
+
+typedef enum { EV_TOQUE, EV_NUVEM, EV_BIPE, EV_MODO, EV_CHAMADO } origem_t;
 typedef struct {
     origem_t origem;
     nuvem_evento_t nuvem;
+    voz_t *voz;   // NUVEM_FALA: ja sendo baixada; NULL = nao vai tocar
 } evento_t;
 
 static QueueHandle_t s_fila;
@@ -25,6 +37,9 @@ static const size_t s_capacidade = (size_t)GRAVACAO_MAXIMA_S * SOM_TAXA_DE_GRAVA
 // bandeiras lidas pelo laco que esta gravando ou tocando; so o terceiro vira
 // evento na fila.
 static volatile bool s_gravando, s_falando, s_parar_gravacao, s_parar_fala;
+// A pessoa interrompeu: o resto da resposta nem e baixado.
+static volatile bool s_calado;
+static volatile bool s_por_nome;
 
 void assistente_toque(void)
 {
@@ -50,17 +65,98 @@ void assistente_volume(int passo)
 static void ao_evento_da_nuvem(const nuvem_evento_t *evento)
 {
     evento_t e = {.origem = EV_NUVEM, .nuvem = *evento};
-    if (xQueueSend(s_fila, &e, pdMS_TO_TICKS(200)) != pdTRUE) free(evento->texto);
+    // A voz comeca a baixar ja, enquanto a frase anterior ainda toca.
+    if (evento->tipo == NUVEM_FALA && !s_calado) e.voz = voz_pedir(evento->texto);
+    if (xQueueSend(s_fila, &e, pdMS_TO_TICKS(200)) != pdTRUE) {
+        free(evento->texto);
+        voz_soltar(e.voz);
+    }
+}
+
+bool assistente_modo_alternar(void)
+{
+    s_por_nome = !s_por_nome;
+    ajustes_gravar_por_nome(s_por_nome);
+    evento_t e = {.origem = EV_MODO};    // tira a tarefa principal da espera em que esta
+    if (s_fila) xQueueSend(s_fila, &e, 0);
+    return s_por_nome;
+}
+
+// ---------- a espera pelo nome ----------
+
+#define BLOCO CHAMADO_PASSO
+#define ANTES (ANTES_MS * SOM_TAXA_DE_GRAVACAO / 1000 / BLOCO)   // em blocos
+static int16_t *s_volta;          // os ultimos ANTES blocos, em roda
+static fala_estado_t s_fundo;
+static size_t s_antes;            // amostras do nome ja no comeco de s_pcm
+
+// Ouve ate chamarem pelo nome ou chegar outro evento.
+static void esperar_o_nome(evento_t *e)
+{
+    UBaseType_t prioridade = uxTaskPriorityGet(NULL);
+    vTaskPrioritySet(NULL, PRIORIDADE_ESCUTANDO);
+    rosto_escutando(true);
+    chamado_zerar();
+    fala_iniciar(&s_fundo);
+    int i = 0, cheios = 0;
+    float maior = 0;
+    bool microfone = som_escutar();
+    while (xQueueReceive(s_fila, e, microfone ? 0 : portMAX_DELAY) != pdTRUE) {
+        int16_t *bloco = s_volta + i * BLOCO;
+        float nivel;
+        microfone = som_bloco(bloco, &nivel);
+        if (!microfone) continue;   // com defeito, espera so os outros eventos
+        i = (i + 1) % ANTES;
+        if (cheios < ANTES) cheios++;
+        fala_bloco(&s_fundo, nivel);
+        int64_t antes = esp_timer_get_time();
+        float certeza = chamado_ouvir(bloco);
+        static int64_t gasto;
+        static int passos;
+        gasto += esp_timer_get_time() - antes;
+        if (++passos == 500) rosto_depurar("ouvido: %.1f ms a cada 20", gasto / 500000.0);
+        if (chamado_confirmar(certeza, CERTEZA)) {
+            // Desenrola a roda para o comeco da gravacao.
+            for (int k = 0; k < cheios; k++) {
+                memcpy(s_pcm + k * BLOCO, s_volta + ((i + ANTES - cheios + k) % ANTES) * BLOCO, BLOCO * sizeof(int16_t));
+            }
+            s_antes = (size_t)cheios * BLOCO;
+            *e = (evento_t){.origem = EV_CHAMADO};
+            break;
+        }
+        // Os quases, para acertar CERTEZA com o aparelho no quarto.
+        if (certeza > maior) maior = certeza;
+        if (certeza < 0.1f) {
+            if (maior > 0.4f) rosto_depurar("quase: %.2f", maior);
+            maior = 0;
+        }
+    }
+    rosto_escutando(false);
+    vTaskPrioritySet(NULL, prioridade);
+}
+
+// O Whisper escreve o nome de muitos jeitos ("Hideraldinho", "e de raldinho").
+static bool tem_o_nome(const char *texto)
+{
+    char limpo[256];
+    int n = 0;
+    for (const char *p = texto; *p && n < (int)sizeof(limpo) - 1; p++) {
+        if (isalpha((unsigned char)*p)) limpo[n++] = tolower((unsigned char)*p);
+    }
+    limpo[n] = '\0';
+    static const char *const pedacos[] = {"dinh", "deral", "iral", "eral", "raldi", "ideir", "draldi", "raud"};
+    for (size_t i = 0; i < sizeof(pedacos) / sizeof(pedacos[0]); i++) if (strstr(limpo, pedacos[i])) return true;
+    return false;
 }
 
 // Devolve true se uma frase seguiu para o gateway.
-static bool ouvir(void)
+static bool ouvir(bool pelo_nome)
 {
     rosto_estado(ROSTO_OUVINDO);
-    size_t amostras = 0;
+    size_t amostras = pelo_nome ? s_antes : 0;
     s_parar_gravacao = false;
     s_gravando = true;
-    gravacao_t g = som_gravar(s_pcm, s_capacidade, &amostras, &s_parar_gravacao);
+    gravacao_t g = som_gravar(s_pcm, s_capacidade, &amostras, &s_parar_gravacao, pelo_nome ? &s_fundo : NULL);
     s_gravando = false;
 
     if (g != GRAVACAO_COM_FALA) {
@@ -76,8 +172,11 @@ static bool ouvir(void)
         rosto_confuso();
     } else if (texto[0] != '\0') {
         rosto_depurar("ouvi: %s", texto);
-        enviado = nuvem_enviar_frase(texto);
-        if (!enviado) { rosto_depurar("sem conexao para mandar"); rosto_confuso(); }
+        // Segunda conferencia: a rede daqui e pequena, e o Whisper ouviu o mesmo som.
+        bool comigo = !pelo_nome || tem_o_nome(texto);
+        enviado = comigo && nuvem_enviar_frase(texto);
+        if (!comigo) rosto_depurar("nao era comigo");
+        else if (!enviado) { rosto_depurar("sem conexao para mandar"); rosto_confuso(); }
     } else {
         // Antes ele so voltava a ficar parado, e parecia ter ignorado a pessoa.
         rosto_depurar("nao entendi nenhuma palavra");
@@ -94,13 +193,21 @@ void assistente_rodar(const ajustes_t *ajustes)
     s_pcm = heap_caps_malloc(s_capacidade * sizeof(int16_t), MALLOC_CAP_SPIRAM);
     assert(s_fila && s_pcm);
 
+    voz_iniciar();
+    s_volta = heap_caps_malloc(ANTES * BLOCO * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    bool sabe_ouvir = s_volta && chamado_preparar();
+    if (!sabe_ouvir) rosto_depurar("sem memoria para ouvir o nome");
+    s_por_nome = ajustes_ler_por_nome();
+
     nuvem_iniciar(ajustes, ao_evento_da_nuvem);
 
-    bool no_ar = false, em_turno = false, calado = false, falou = false, ja_apitou = false;
+    bool no_ar = false, em_turno = false, falou = false, ja_apitou = false;
     for (;;) {
         evento_t e;
         TickType_t espera = em_turno ? pdMS_TO_TICKS(RESPOSTA_MAXIMA_MS) : portMAX_DELAY;
-        if (xQueueReceive(s_fila, &e, espera) != pdTRUE) {
+        if (sabe_ouvir && s_por_nome && no_ar && !em_turno) {
+            esperar_o_nome(&e);
+        } else if (xQueueReceive(s_fila, &e, espera) != pdTRUE) {
             // O gateway sumiu no meio do turno: melhor admitir que ficar "pensando".
             rosto_depurar("o servidor nao respondeu");
             em_turno = false;
@@ -111,9 +218,18 @@ void assistente_rodar(const ajustes_t *ajustes)
 
         if (e.origem == EV_TOQUE) {
             if (!no_ar) rosto_confuso();
-            else if (!em_turno) { em_turno = ouvir(); calado = falou = false; }
+            else if (!em_turno) { s_calado = falou = false; em_turno = ouvir(false); }
             continue;
         }
+
+        if (e.origem == EV_CHAMADO) {
+            rosto_depurar("me chamaram");
+            s_calado = falou = false;
+            em_turno = ouvir(true);
+            continue;
+        }
+
+        if (e.origem == EV_MODO) continue;
 
         if (e.origem == EV_BIPE) {
             if (!em_turno) som_bipe();
@@ -139,25 +255,26 @@ void assistente_rodar(const ajustes_t *ajustes)
             break;
         case NUVEM_FALA:
             rosto_depurar("digo: %s", e.nuvem.texto);
-            if (!calado) {
+            if (!s_calado) {
                 rosto_estado(ROSTO_FALANDO);
                 s_parar_fala = false;
                 s_falando = true;
-                nuvem_falar(e.nuvem.texto, &s_parar_fala);
+                voz_tocar(e.voz, &s_parar_fala);
                 s_falando = false;
                 falou = true;
                 // Interrompido: as frases que ainda vierem deste turno nao tocam.
-                if (s_parar_fala) calado = true;
+                if (s_parar_fala) s_calado = true;
             }
+            voz_soltar(e.voz);
             free(e.nuvem.texto);
             break;
         case NUVEM_ESTADO:
             if (!e.nuvem.parado) break;
             em_turno = false;
-            if (e.nuvem.espera_resposta && !calado) {
+            if (e.nuvem.espera_resposta && !s_calado) {
                 // O gateway fez uma pergunta: reabre o microfone sem toque.
-                em_turno = ouvir();
-                calado = falou = false;
+                falou = false;
+                em_turno = ouvir(false);
             } else if (no_ar) {
                 if (falou) rosto_alegre();
                 rosto_estado(ROSTO_PARADO);

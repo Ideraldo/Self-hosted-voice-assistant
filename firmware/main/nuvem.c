@@ -234,77 +234,32 @@ fim:
     return texto;
 }
 
-static int procurar(const uint8_t *dados, int tamanho, const char *marca)
-{
-    for (int i = 0; i + 4 <= tamanho; i++) {
-        if (memcmp(dados + i, marca, 4) == 0) return i;
-    }
-    return -1;
-}
-
-bool nuvem_falar(const char *texto, volatile bool *parar)
+void nuvem_baixar_voz(const char *texto, nuvem_receber_t receber, void *contexto)
 {
     cJSON *j = cJSON_CreateObject();
     cJSON_AddStringToObject(j, "text", texto);
     char *corpo = cJSON_PrintUnformatted(j);
     cJSON_Delete(j);
-    if (!corpo) return false;
+    if (!corpo) return;
 
     esp_http_client_handle_t c = pedido("/tts", "application/json", 20000);
-    uint8_t *buf = malloc(4096 + 4);
-    bool ok = false, tocando = false;
+    char *buf = malloc(4096);
     if (!c || !buf) goto fim;
 
     int tam = strlen(corpo);
     esp_err_t aberto = esp_http_client_open(c, tam);
     if (aberto != ESP_OK) { rosto_depurar("/tts: %s", esp_err_to_name(aberto)); goto fim; }
-    if (!escrever(c, corpo, tam) || esp_http_client_fetch_headers(c) < 0) { rosto_depurar("/tts: sem resposta"); goto fim; }
-    if (esp_http_client_get_status_code(c) != 200) {
-        rosto_depurar("/tts %d", esp_http_client_get_status_code(c));
-        goto fim;
-    }
+    int64_t total = escrever(c, corpo, tam) ? esp_http_client_fetch_headers(c) : -1;
+    if (total < 0) { rosto_depurar("/tts: sem resposta"); goto fim; }
+    int status = esp_http_client_get_status_code(c);
+    if (status != 200) { rosto_depurar("/tts %d", status); goto fim; }
 
-    // O WAV chega aos pedacos. Primeiro junta o cabecalho ate achar o bloco
-    // "data"; dai em diante e PCM, tocado conforme chega.
-    uint8_t cab[512];
-    int no_cab = 0, recebido = 0, sobra = 0, quadro = 2, n;
-    while (!*parar && (n = esp_http_client_read(c, (char *)buf + sobra, 4096)) > 0) {
-        int bytes = n + sobra;
-        if (!tocando) {
-            int antes = recebido;
-            recebido += n;
-            int copia = n < (int)sizeof(cab) - no_cab ? n : (int)sizeof(cab) - no_cab;
-            memcpy(cab + no_cab, buf, copia);
-            no_cab += copia;
-            int f = procurar(cab, no_cab, "fmt "), d = procurar(cab, no_cab, "data");
-            if (f < 0 || d < 0 || d + 8 > no_cab || f + 24 > no_cab) {
-                if (no_cab == (int)sizeof(cab)) goto fim;  // nao parece um WAV
-                continue;
-            }
-            int canais = cab[f + 10] | cab[f + 11] << 8;
-            int taxa = cab[f + 12] | cab[f + 13] << 8 | cab[f + 14] << 16 | cab[f + 15] << 24;
-            int bits = cab[f + 22] | cab[f + 23] << 8;
-            if (bits != 16 || canais < 1 || canais > 2 || !som_tocar_inicio(taxa, canais)) goto fim;
-            tocando = true;
-            rosto_depurar("voz: %d Hz, %d canal", taxa, canais);
-            quadro = 2 * canais;
-            // O PCM comeca logo depois do "data" e do tamanho dele.
-            int inicio = d + 8 - antes;
-            bytes = n - inicio;
-            memmove(buf, buf + inicio, bytes);
-        }
-        // Um pedaco pode terminar no meio de uma amostra: o resto espera o proximo.
-        sobra = bytes % quadro;
-        som_tocar((const int16_t *)buf, (bytes - sobra) / 2);
-        memmove(buf, buf + bytes - sobra, sobra);
-    }
-    ok = tocando;
+    int n;
+    while ((n = esp_http_client_read(c, buf, 4096)) > 0 && receber(contexto, buf, n, (int)total)) {}
+    if (n < 0) rosto_depurar("/tts: cortado no meio");
 
 fim:
-    if (tocando) som_tocar_fim();
-    else if (!*parar) rosto_depurar("nao toquei a resposta");
     if (c) { esp_http_client_close(c); esp_http_client_cleanup(c); }
     free(buf);
     free(corpo);
-    return ok;
 }

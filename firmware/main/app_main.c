@@ -5,6 +5,7 @@
 #include "ajustes.h"
 #include "assistente.h"
 #include "driver/gpio.h"
+#include "energia.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -15,29 +16,56 @@
 
 static const char *TAG = "ideraldinho";
 
-#define SEGURAR 27             // passos de 30 ms: segurar por 0,8 s
+#define PASSO_MS 30
+#define SEGURAR (800 / PASSO_MS)
+#define SEGURAR_DESLIGAR (3000 / PASSO_MS)
 #define BOTAO_KEY GPIO_NUM_18   // "+/KEY": aumenta o volume; segurar mostra ou esconde o debug;
                                 // segurar ao ligar refaz a configuracao
-#define BOTAO_BOOT GPIO_NUM_0   // "BOOT/-": diminui o volume
+#define BOTAO_BOOT GPIO_NUM_0   // "BOOT/-": diminui o volume; segurar 3 s desliga
+#define BOTAO_PWR GPIO_NUM_16   // o do meio, invertido por um transistor: 1 = apertado. Um toque
+                                // troca entre atender pelo nome e pelo toque na tela; quem reinicia,
+                                // segurando 4 s, e o chip de energia (energia.c)
+
+static volatile bool s_com_som;  // antes disso o volume nao tem em que mexer
 
 static void vigiar_botoes(void *arg)
 {
     (void)arg;
-    int key = 0;
-    bool menos_antes = false;
+    int mais = 0, menos = 0, meio = -1;   // -1: ainda e o aperto que ligou o aparelho
     for (;;) {
-        bool menos = !gpio_get_level(BOTAO_BOOT);
-        if (menos && !menos_antes) assistente_volume(-10);
-        menos_antes = menos;
-
-        // O "+" so vale ao soltar: antes disso ainda pode ser um segurar.
+        // Os dois so valem ao soltar: antes disso ainda pode ser um segurar.
         if (!gpio_get_level(BOTAO_KEY)) {
-            if (++key == SEGURAR) rosto_debug_alternar();
+            if (++mais == SEGURAR) rosto_debug_alternar();
         } else {
-            if (key > 0 && key < SEGURAR) assistente_volume(+10);
-            key = 0;
+            if (mais > 0 && mais < SEGURAR && s_com_som) assistente_volume(+10);
+            mais = 0;
         }
-        vTaskDelay(pdMS_TO_TICKS(30));
+
+        if (!gpio_get_level(BOTAO_BOOT)) {
+            if (++menos == SEGURAR) rosto_por_cima("Continue segurando\npara desligar");
+            if (menos == SEGURAR_DESLIGAR) {
+                rosto_por_cima("Desligando\n\nO botao do meio liga de novo");
+                vTaskDelay(pdMS_TO_TICKS(1200));
+                if (!energia_desligar()) rosto_por_cima("Nao consegui desligar");
+            }
+        } else {
+            if (menos >= SEGURAR) rosto_por_cima(NULL);
+            else if (menos > 0 && s_com_som) assistente_volume(-10);
+            menos = 0;
+        }
+        if (gpio_get_level(BOTAO_PWR)) {
+            if (meio >= 0 && ++meio == SEGURAR) rosto_por_cima("Continue segurando\npara reiniciar");
+        } else {
+            if (meio >= SEGURAR) {
+                rosto_por_cima(NULL);
+            } else if (meio > 0 && s_com_som) {
+                rosto_por_cima(assistente_modo_alternar() ? "Me chame:\nIderaldinho" : "Toque na tela\npara falar");
+                vTaskDelay(pdMS_TO_TICKS(1500));
+                rosto_por_cima(NULL);
+            }
+            meio = 0;
+        }
+        vTaskDelay(pdMS_TO_TICKS(PASSO_MS));
     }
 }
 
@@ -45,6 +73,7 @@ void app_main(void)
 {
     ajustes_iniciar();
     rosto_iniciar(assistente_toque);
+    energia_iniciar();
 
     gpio_config_t botoes = {
         .pin_bit_mask = BIT64(BOTAO_KEY) | BIT64(BOTAO_BOOT),
@@ -52,11 +81,15 @@ void app_main(void)
         .pull_up_en = GPIO_PULLUP_ENABLE,
     };
     gpio_config(&botoes);
+    const gpio_config_t meio = {.pin_bit_mask = BIT64(BOTAO_PWR), .mode = GPIO_MODE_INPUT};
+    gpio_config(&meio);
 
     rede_iniciar();
 
     ajustes_t ajustes;
     bool refazer = gpio_get_level(BOTAO_KEY) == 0;
+    // Ja aqui: desligar tem que funcionar no portal e sem Wi-Fi.
+    xTaskCreate(vigiar_botoes, "botoes", 4096, NULL, 4, NULL);
     if (refazer) ajustes_apagar();
     if (refazer || !ajustes_ler(&ajustes)) {
         ESP_LOGI(TAG, "sem configuracao: abrindo o portal");
@@ -64,6 +97,7 @@ void app_main(void)
     }
 
     som_iniciar();
+    s_com_som = true;
 
     rosto_aviso("Entrando no Wi-Fi\n%s", ajustes.ssid);
     rede_conectar(ajustes.ssid, ajustes.senha);
@@ -72,6 +106,5 @@ void app_main(void)
     }
     rosto_aviso("Procurando o gateway");
 
-    xTaskCreate(vigiar_botoes, "botoes", 4096, NULL, 4, NULL);
     assistente_rodar(&ajustes);
 }

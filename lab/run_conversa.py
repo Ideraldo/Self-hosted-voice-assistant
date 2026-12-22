@@ -139,7 +139,7 @@ async def main() -> int:
     from gateway import main as g
 
     logging.getLogger().setLevel(logging.ERROR)
-    pecas = {"llm": g.llm, "search": g.search, "leitor": g.leitor, "clima": g.clima,
+    pecas = {"llm": g.llm, "search": g.search, "leitor": g.leitor, "clima": g.clima, "financas": g.financas,
              "fuso": g.config.timezone}
     total = ruins = perguntas = palavras = 0
     for nome, turnos in ROTEIROS:

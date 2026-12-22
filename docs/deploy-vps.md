@@ -130,7 +130,11 @@ docker compose --env-file .env -f gateway/docker-compose.prod.yml restart gatewa
 consegue regravar o arquivo quando o token é renovado. Depois do `restart`, o
 `/health` tem que dizer `"spotify": "on"`.
 
-O token do app de finanças (`financas_token.json`) entra pelo mesmo caminho.
+O token do app de finanças (`financas_token.json`) entra pelo mesmo caminho, com
+`FINANCAS_MCP_URL` no `.env` da VPS. Se o servidor de autorização não aceita
+registro dinâmico (o Supabase vem com ele desligado), cadastre antes um cliente
+OAuth público com o redirect `http://127.0.0.1:8765/callback` e ponha o id em
+`FINANCAS_CLIENT_ID` no PC. O `/health` tem que dizer `"financas": "on"`.
 
 ## 6. Apontar o aparelho
 

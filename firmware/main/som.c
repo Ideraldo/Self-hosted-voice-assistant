@@ -7,6 +7,8 @@
 #include "esp_codec_dev.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "fala.h"
 #include "rosto.h"
 
@@ -21,11 +23,17 @@ static volatile int s_volume = VOLUME_DE_FABRICA;
 
 static esp_codec_dev_handle_t s_falante, s_microfone;
 static int s_canais_tocando;
+static int s_taxa;            // a taxa em que os codecs estao abertos; 0 = fechados
+static UBaseType_t s_prioridade;
+#define PRIORIDADE_TOCANDO 7   // acima da tela (6): desenhar nao pode atrasar a voz
 
 // Os dois codecs abrem juntos e na mesma taxa, em estereo: e a configuracao que
 // o exemplo oficial usa, e os dois dividem o mesmo relogio.
 static bool abrir(int taxa)
 {
+    // Entre duas frases a taxa e a mesma: reabrir so faria um estalo e uma pausa.
+    if (taxa == s_taxa) return true;
+    s_taxa = 0;
     esp_codec_dev_close(s_falante);
     esp_codec_dev_close(s_microfone);
     esp_codec_dev_sample_info_t fs = {.sample_rate = taxa, .channel = 2, .bits_per_sample = 16};
@@ -36,6 +44,7 @@ static bool abrir(int taxa)
     }
     esp_codec_dev_set_out_vol(s_falante, s_volume);
     esp_codec_dev_set_in_gain(s_microfone, GANHO_DO_MICROFONE);
+    s_taxa = taxa;
     return true;
 }
 
@@ -48,46 +57,71 @@ void som_iniciar(void)
     abrir(SOM_TAXA_DE_GRAVACAO);
 }
 
-gravacao_t som_gravar(int16_t *pcm, size_t capacidade, size_t *amostras, volatile bool *parar)
-{
-    *amostras = 0;
-    if (!abrir(SOM_TAXA_DE_GRAVACAO)) return GRAVACAO_FALHOU;
+#define POR_BLOCO (SOM_TAXA_DE_GRAVACAO * FALA_BLOCO_MS / 1000)
 
-    const size_t por_bloco = SOM_TAXA_DE_GRAVACAO * FALA_BLOCO_MS / 1000;
-    int16_t *bloco = malloc(por_bloco * 2 * sizeof(int16_t));
-    if (!bloco) return GRAVACAO_FALHOU;
+bool som_escutar(void)
+{
+    return abrir(SOM_TAXA_DE_GRAVACAO);
+}
+
+bool som_bloco(int16_t *mono, float *nivel)
+{
+    static int16_t bloco[POR_BLOCO * 2];
+    int e = esp_codec_dev_read(s_microfone, bloco, sizeof(bloco));
+    if (e != ESP_CODEC_DEV_OK) {
+        rosto_depurar("microfone: erro %d", e);
+        s_taxa = 0;  // a proxima vez reabre os codecs do zero
+        return false;
+    }
+    // Dois microfones: a media dos dois e o mono que segue para o gateway.
+    int64_t soma = 0, energia = 0;
+    for (size_t i = 0; i < POR_BLOCO; i++) {
+        int amostra = ((int)bloco[2 * i] + (int)bloco[2 * i + 1]) / 2;
+        mono[i] = (int16_t)amostra;
+        soma += amostra;
+        energia += (int64_t)amostra * amostra;
+    }
+    // Sem a media: um microfone com desvio constante pareceria barulho.
+    float media = (float)soma / POR_BLOCO;
+    float variancia = (float)energia / POR_BLOCO - media * media;
+    *nivel = sqrtf(variancia > 0 ? variancia : 0);
+    return true;
+}
+
+gravacao_t som_gravar(int16_t *pcm, size_t capacidade, size_t *amostras, volatile bool *parar,
+                      const fala_estado_t *fundo)
+{
+    if (!fundo) *amostras = 0;
+    if (!som_escutar()) return GRAVACAO_FALHOU;
 
     static fala_estado_t fala;
     fala_iniciar(&fala);
+    if (fundo) {
+        // So o barulho do quarto: o nome ja dito nao conta como pedido.
+        memcpy(fala.janela, fundo->janela, sizeof(fala.janela));
+        fala.n = fundo->n;
+        fala.pos = fundo->pos;
+        fala.nivel = fundo->nivel;
+    }
     int64_t inicio = esp_timer_get_time() / 1000;
     int blocos = 0;
     fala_t veredito = FALA_SEGUE;
     gravacao_t resultado = GRAVACAO_SEM_FALA;
 
-    while (*amostras + por_bloco <= capacidade && !*parar && veredito == FALA_SEGUE) {
-        int e = esp_codec_dev_read(s_microfone, bloco, por_bloco * 2 * sizeof(int16_t));
-        if (e != ESP_CODEC_DEV_OK) {
-            rosto_depurar("microfone: erro %d", e);
+    while (*amostras + POR_BLOCO <= capacidade && !*parar && veredito == FALA_SEGUE) {
+        float nivel;
+        if (!som_bloco(pcm + *amostras, &nivel)) {
             resultado = GRAVACAO_FALHOU;
             break;
         }
-        if (esp_timer_get_time() / 1000 - inicio < DESCARTE_MS) continue;
-
-        // Dois microfones: a media dos dois e o mono que segue para o gateway.
-        int16_t *destino = pcm + *amostras;
-        int64_t soma = 0, energia = 0;
-        for (size_t i = 0; i < por_bloco; i++) {
-            int amostra = ((int)bloco[2 * i] + (int)bloco[2 * i + 1]) / 2;
-            destino[i] = (int16_t)amostra;
-            soma += amostra;
-            energia += (int64_t)amostra * amostra;
-        }
-        *amostras += por_bloco;
-
-        // Sem a media: um microfone com desvio constante pareceria barulho.
-        float media = (float)soma / por_bloco;
-        float variancia = (float)energia / por_bloco - media * media;
-        veredito = fala_bloco(&fala, sqrtf(variancia > 0 ? variancia : 0));
+        if (!fundo && esp_timer_get_time() / 1000 - inicio < DESCARTE_MS) continue;
+        *amostras += POR_BLOCO;
+        veredito = fala_bloco(&fala, nivel);
+        // O rabo do proprio nome ainda esta no ar: nao e o pedido.
+        if (fundo && blocos < 300 / FALA_BLOCO_MS) { fala.falou = false; fala.seguidos = 0; fala.silencio_ms = 0; }
+        // Barras do rosto: 100 e cerca de quatro vezes o limite de fala.
+        float acima = fala.limiar > 0 ? (fala.nivel - fala.limiar * 0.6f) / (fala.limiar * 3.4f) : 0;
+        rosto_nivel((int)(100 * sqrtf(acima > 0 ? acima : 0)));
         if (++blocos % 10 == 0) {
             rosto_depurar_vivo("mic %d (fala > %d)%s", (int)fala.nivel, (int)fala.limiar,
                                fala.falou ? " ouvindo" : "");
@@ -97,7 +131,6 @@ gravacao_t som_gravar(int16_t *pcm, size_t capacidade, size_t *amostras, volatil
     rosto_depurar("gravei %.1fs pico %d ruido %d%s", *amostras / (float)SOM_TAXA_DE_GRAVACAO,
                   (int)fala.pico, (int)fala.piso,
                   *parar ? " (toque)" : veredito == FALA_NINGUEM ? " (nada)" : "");
-    free(bloco);
 
     // O segundo toque manda o que ja foi dito, mesmo sem o detector ter certeza.
     if (resultado != GRAVACAO_FALHOU && (falou || (*parar && *amostras > SOM_TAXA_DE_GRAVACAO / 2))) {
@@ -109,11 +142,19 @@ gravacao_t som_gravar(int16_t *pcm, size_t capacidade, size_t *amostras, volatil
 bool som_tocar_inicio(int taxa, int canais)
 {
     s_canais_tocando = canais;
-    return abrir(taxa);
+    if (!abrir(taxa)) return false;
+    s_prioridade = uxTaskPriorityGet(NULL);
+    vTaskPrioritySet(NULL, PRIORIDADE_TOCANDO);
+    return true;
 }
 
 void som_tocar(const int16_t *pcm, size_t amostras)
 {
+    // A boca abre com a voz de verdade, e nao num ciclo fixo.
+    float soma = 0;
+    for (size_t i = 0; i < amostras; i++) soma += (float)pcm[i] * pcm[i];
+    if (amostras) rosto_nivel((int)(100 * sqrtf(sqrtf(soma / amostras) / 7000.0f)));
+
     if (s_canais_tocando == 2) {
         esp_codec_dev_write(s_falante, (void *)pcm, amostras * sizeof(int16_t));
         return;
@@ -134,6 +175,8 @@ void som_tocar_fim(void)
     // Um pouco de silencio empurra o fim da frase para fora do buffer do I2S.
     int16_t silencio[512] = {0};
     for (int i = 0; i < 6; i++) esp_codec_dev_write(s_falante, silencio, sizeof(silencio));
+    rosto_nivel(0);
+    vTaskPrioritySet(NULL, s_prioridade);
 }
 
 void som_bipe(void)

@@ -32,3 +32,14 @@ CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_DEF_REFR_PERIOD=15
 CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+
+# A janela TCP de fabrica (5,7 KB) limita o download a 5,7 KB por ida e volta:
+# com o servidor longe, isso e menos que os 44 KB/s que a voz gasta tocando.
+CONFIG_LWIP_TCP_WND_DEFAULT=32768
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=32
+
+# Uma tarefa presa num laco reinicia o aparelho em vez de deixa-lo congelado.
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=15
+CONFIG_ESP_TASK_WDT_PANIC=y

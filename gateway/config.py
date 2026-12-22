@@ -154,7 +154,7 @@ class GatewayConfig:
     # artista, de apps, de pessoas. Texto livre, separado por virgula.
     web_stt_vocabulario: str = os.getenv(
         "WEB_STT_VOCABULARIO",
-        "Ideraldinho, Spotify, timer, alarme, playlist, Djavan, podcast.",
+        "Ideraldinho, Spotify, Echo Dot, Alexa, timer, alarme, playlist, Djavan, podcast, gastos, Nubank.",
     )
     stt_api_key: str | None = os.getenv("STT_API_KEY")
     tts_api_key: str | None = os.getenv("TTS_API_KEY")

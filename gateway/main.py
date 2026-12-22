@@ -31,10 +31,13 @@ from gateway.tools import (  # noqa: E402
     Brave,
     DuckDuckGo,
     Clima,
+    Financas,
     Leitor,
     SearchProvider,
     SpotifyClient,
 )
+
+from gateway.tools.mcp_client import build_mcp_client  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
@@ -180,6 +183,21 @@ def build_clima() -> Clima | None:
     return Clima(cidade_padrao=cidade, pais=config.weather_country.upper())
 
 
+def build_financas() -> Financas | None:
+    """As perguntas ao Rui Finance, ou None sem endereco ou sem autorizacao."""
+    mcp = build_mcp_client(config.financas_mcp_url.strip(), config.financas_token_path)
+    if mcp is None:
+        if config.financas_mcp_url.strip():
+            logging.warning(
+                "financas: falta autorizar -- rode `python -m gateway.tools.financas_auth`"
+            )
+        else:
+            logging.info("financas: sem FINANCAS_MCP_URL; desligadas")
+        return None
+    logging.info("financas: perguntas ligadas (so leitura)")
+    return Financas(mcp, config.timezone)
+
+
 def build_leitor() -> Leitor | None:
     """O leitor da primeira página, ou None se ninguém pediu.
 
@@ -205,6 +223,7 @@ spotify = build_spotify()
 search = build_search()
 leitor = build_leitor() if search is not None else None
 clima = build_clima()
+financas = build_financas()
 
 
 @app.get("/health")
@@ -217,6 +236,7 @@ async def health() -> dict[str, str]:
         "busca": getattr(search, "nome", "off"),
         "leitura": "on" if leitor is not None else "off",
         "clima": clima.cidade_padrao if clima is not None else "off",
+        "financas": "on" if financas is not None else "off",
         "voz_web": voz.nome if voz is not None else "off",
         "ouvido_web": ouvido.nome if ouvido is not None else "off",
     }
@@ -316,6 +336,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         search=search,
         leitor=leitor,
         clima=clima,
+        financas=financas,
         fuso=config.timezone,
         reabrir_em_pergunta=config.reabrir_em_pergunta,
         # Com reserva, quem tenta de novo é o `FallbackProvider`, no outro

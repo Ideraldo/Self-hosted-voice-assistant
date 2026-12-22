@@ -19,8 +19,10 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import time
 import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +94,13 @@ def _sem_acento(texto: str) -> str:
     return "".join(c for c in texto if unicodedata.category(c) != "Mn").strip()
 
 
+#: A Echo parada some do Spotify, e às vezes nem o id guardado a acorda. Só ela
+#: mesma se reconecta, quando alguém pede música a ela.
+ACORDAR = (
+    "{} esta dormindo e o Spotify nao me deixa acordar. "
+    "Peca pra ela tocar Spotify uma vez e me chama de novo"
+)
+
 #: Como as pessoas chamam os tipos de aparelho, em português falado. Ninguém diz
 #: "toca no iPhone": diz "toca no celular". O `type` que a API devolve
 #: (Computer, Smartphone, Speaker, TV) é o que permite casar isso sem saber o
@@ -106,6 +115,17 @@ TIPOS_FALADOS: dict[str, tuple[str, ...]] = {
 }
 
 
+#: A Echo Dot, como ela chega do Whisper: ninguém diz o nome cadastrado, e a
+#: transcrição de "Echo Dot" em português sai de todo jeito.
+_ECHO = re.compile(r"\b(alexa|aleksa|echo|eco|eko|ecco|dot|dote?|e[ck]h?o?dot[ei]?)\b")
+
+_ANTES_DO_APARELHO = re.compile(r"^(?:(?:n?[ao]s?|em|pr[ao]|minha|meu|d[ao])\s+)+")
+
+
+def _fala_da_echo(nome: str) -> bool:
+    return bool(_ECHO.search(_sem_acento(nome)))
+
+
 def _casar_aparelho(devices: list[dict], nome: str) -> dict | None:
     """Acha o aparelho do jeito que alguém falaria.
 
@@ -115,14 +135,17 @@ def _casar_aparelho(devices: list[dict], nome: str) -> dict | None:
        os dois existirem.
     2. **Trecho do nome** -- ninguém diz "Echo Dot de Ideraldo" inteiro, diz
        "echo".
-    3. **Tipo falado** -- "celular" não é trecho de "iPhone". Sem esta etapa,
+    3. **A Echo** -- "alexa", "eco dote": ver `_ECHO`.
+    4. **Tipo falado** -- "celular" não é trecho de "iPhone". Sem esta etapa,
        pedir para tocar no celular mandava a palavra "celular" para dentro da
        busca, e o aparelho tocava outra gravação da mesma música.
 
-    O tipo vem por último de propósito: se alguém batizou uma caixa de som de
-    "Computador", o nome que a pessoa deu ganha do rótulo da API.
+    5. **Parecido** -- a transcrição errou uma letra ou duas.
+
+    O tipo vem depois do nome de propósito: se alguém batizou uma caixa de som
+    de "Computador", o nome que a pessoa deu ganha do rótulo da API.
     """
-    alvo = _sem_acento(nome)
+    alvo = _ANTES_DO_APARELHO.sub("", _sem_acento(nome)) or _sem_acento(nome)
     if not alvo:
         return None
 
@@ -133,13 +156,25 @@ def _casar_aparelho(devices: list[dict], nome: str) -> dict | None:
         if alvo in _sem_acento(d.get("name", "")):
             return d
 
+    if _fala_da_echo(alvo):
+        echo = next((d for d in devices if _fala_da_echo(d.get("name", ""))), None)
+        # Batizada de "Quarto", ela ainda é a única caixa de som da lista.
+        caixas = [d for d in devices if d.get("type") == "Speaker"]
+        return echo or (caixas[0] if len(caixas) == 1 else None)
+
     tipos = {t for t, palavras in TIPOS_FALADOS.items() if alvo in palavras}
     if tipos:
         # Entre vários do mesmo tipo, o que já está tocando; senão, o primeiro.
         candidatos = [d for d in devices if d.get("type") in tipos]
         if candidatos:
             return next((d for d in candidatos if d.get("is_active")), candidatos[0])
-    return None
+
+    def semelhanca(d: dict) -> float:
+        a, b = alvo.replace(" ", ""), _sem_acento(d.get("name", "")).replace(" ", "")
+        return SequenceMatcher(None, a, b).ratio()
+
+    melhor = max(devices, key=semelhanca, default=None)
+    return melhor if melhor is not None and semelhanca(melhor) >= 0.75 else None
 
 
 #: Artigos e possessivos que aparecem **antes** da palavra de tipo -- "a
@@ -296,6 +331,16 @@ class SpotifyClient:
         # Buarque" sai no alto-falante do Ideraldinho, como sairia numa Alexa, em vez
         # de num PC que pode estar em outro cômodo.
         self._preferido = preferido or None
+        # Os aparelhos que já apareceram na lista. A Echo some dela quando fica
+        # parada, e sem esta memória "toca na Echo Dot" virava parte da busca.
+        self._memoria_path = self._token_path.with_name("spotify_aparelhos.json")
+        self._vistos: dict[str, dict] = {}
+        try:
+            memoria = json.loads(self._memoria_path.read_text(encoding="utf-8"))
+            self._vistos = {str(d["id"]): d for d in memoria.get("vistos", [])}
+            self._preferido = memoria.get("preferido") or self._preferido
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass  # primeira vez, ou arquivo estragado: recomeça do zero
         self._access: str | None = None
         self._expires_at = 0.0
 
@@ -404,14 +449,62 @@ class SpotifyClient:
             raise SpotifyError(f"o Spotify respondeu {r.status_code}")
         return r
 
+    def _guardar_memoria(self) -> None:
+        try:
+            self._memoria_path.write_text(
+                json.dumps({"preferido": self._preferido, "vistos": list(self._vistos.values())[-20:]}, indent=2),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            log.warning("nao guardei os aparelhos do Spotify: %s", exc)
+
     async def aparelhos(self) -> list[dict]:
         r = await self._call("GET", "/me/player/devices")
         devices = r.json().get("devices", [])
+        novos = {
+            d["id"]: {"id": d["id"], "name": d.get("name", "?"), "type": d.get("type")}
+            for d in devices
+            if d.get("id")
+        }
+        if any(self._vistos.get(i) != d for i, d in novos.items()):
+            # O id muda quando o aparelho é reinstalado: o nome antigo sai.
+            nomes = {d["name"] for d in novos.values()}
+            self._vistos = {i: d for i, d in self._vistos.items() if d.get("name") not in nomes} | novos
+            self._guardar_memoria()
         if not devices:
             # Sem isto, mandar tocar com o Spotify fechado em todo lugar devolve
             # 404 e nada acontece -- o caso mais comum da vida real.
             raise SpotifyError("abra o Spotify em algum aparelho primeiro")
         return devices
+
+    async def _achar(self, nome: str) -> dict:
+        """O aparelho que a pessoa nomeou: na lista de agora ou, dormindo, na memória."""
+        try:
+            devices = await self.aparelhos()
+        except SpotifyError:
+            devices = []
+            if not self._vistos:
+                raise
+        # Exige a Echo de verdade: a única caixa da lista não serve se a Echo é conhecida.
+        dormindo = [d for d in self._vistos.values() if d["id"] not in {x.get("id") for x in devices}]
+        achado = _casar_aparelho(devices, nome)
+        if achado is None or (
+            _fala_da_echo(nome) and not _fala_da_echo(achado.get("name", "")) and _casar_aparelho(dormindo, nome)
+        ):
+            achado = _casar_aparelho(dormindo, nome) or achado
+        if achado is not None:
+            return achado
+        if _fala_da_echo(nome):
+            raise SpotifyError(ACORDAR.format("a Echo"))
+        tem = ", ".join(d.get("name", "?") for d in devices)
+        raise SpotifyError(f"nao achei o aparelho {nome}. Tem: {tem}" if tem else f"nao achei o aparelho {nome}")
+
+    async def definir_padrao(self, nome: str) -> str:
+        """Onde tocar daqui em diante quando ninguém disser onde."""
+        alvo = await self._achar(nome)
+        self._preferido = alvo.get("name")
+        self._guardar_memoria()
+        return f"Combinado, a musica vai tocar em {self._preferido}."
 
     def _parece_aparelho(self, nome: str) -> bool:
         """O nome se refere a um aparelho, mesmo que ele não esteja na lista?
@@ -426,17 +519,19 @@ class SpotifyClient:
         alvo = _sem_acento(nome)
         if self._preferido and alvo == _sem_acento(self._preferido):
             return True
+        if _fala_da_echo(nome):
+            return True
         return any(alvo in palavras for palavras in TIPOS_FALADOS.values())
 
     async def _existe_aparelho(self, nome: str) -> bool:
         try:
-            return _casar_aparelho(await self.aparelhos(), nome) is not None
+            return _casar_aparelho(await self.aparelhos() + list(self._vistos.values()), nome) is not None
         except SpotifyError:
             # Sem nenhum aparelho aberto não dá para afirmar que o nome é
             # inválido; deixa o fluxo normal levantar o erro certo depois.
             return True
 
-    async def _device_id(self, nome: str | None = None) -> str | None:
+    async def _onde(self, nome: str | None = None) -> dict:
         """Onde tocar, em ordem de preferência.
 
         1. O aparelho que a pessoa nomeou na frase, se ela nomeou.
@@ -449,22 +544,31 @@ class SpotifyClient:
         de som em vez de um controle remoto do PC. Enquanto a Pi não existe, o
         item 2 não casa e o comportamento é o de antes.
         """
-        devices = await self.aparelhos()
-
         if nome:
-            achado = _casar_aparelho(devices, nome)
-            if achado is None:
-                nomes = ", ".join(d.get("name", "?") for d in devices)
-                raise SpotifyError(f"nao achei o aparelho {nome}. Tem: {nomes}")
-            return achado.get("id")
+            return await self._achar(nome)
 
         if self._preferido:
-            achado = _casar_aparelho(devices, self._preferido)
-            if achado is not None:
-                return achado.get("id")
+            try:
+                return await self._achar(self._preferido)
+            except SpotifyError:
+                pass  # o preferido nunca apareceu: vale o que estiver tocando
 
+        devices = await self.aparelhos()
         ativo = next((d for d in devices if d.get("is_active")), None)
-        return (ativo or devices[0]).get("id")
+        return ativo or devices[0]
+
+    async def _device_id(self, nome: str | None = None) -> str | None:
+        return (await self._onde(nome)).get("id")
+
+    async def _dar_play(self, onde: dict, corpo: dict) -> None:
+        """Manda tocar. Um 404 aqui é o aparelho dormindo, e a frase diz como acordá-lo."""
+        await self._call(
+            "PUT",
+            "/me/player/play",
+            nao_achou=ACORDAR.format(onde.get("name", "o aparelho")),
+            params={"device_id": onde["id"]} if onde.get("id") else None,
+            json=corpo,
+        )
 
     async def listar_aparelhos(self) -> str:
         devices = await self.aparelhos()
@@ -478,15 +582,14 @@ class SpotifyClient:
 
     async def trocar_aparelho(self, nome: str) -> str:
         """Passa o que está tocando para outro aparelho, sem parar a música."""
-        devices = await self.aparelhos()
-        alvo = _casar_aparelho(devices, nome)
-        if alvo is None:
-            nomes = ", ".join(d.get("name", "?") for d in devices)
-            raise SpotifyError(f"nao achei o aparelho {nome}. Tem: {nomes}")
+        alvo = await self._achar(nome)
         # `play: true` continua tocando do ponto em que estava, em vez de
         # transferir pausado -- que é o que a pessoa quer ao dizer "passa pro X".
         await self._call(
-            "PUT", "/me/player", json={"device_ids": [alvo.get("id")], "play": True}
+            "PUT",
+            "/me/player",
+            nao_achou=ACORDAR.format(alvo.get("name", "o aparelho")),
+            json={"device_ids": [alvo.get("id")], "play": True},
         )
         return f"Passando para {alvo.get('name')}."
 
@@ -511,6 +614,8 @@ class SpotifyClient:
         # com "toca no ideraldinho" antes de a Pi existir, que virou uma busca por
         # "Construção Ideraldinho" e tocou outra versão da música.
         if aparelho and not await self._existe_aparelho(aparelho):
+            if _fala_da_echo(aparelho):
+                raise SpotifyError(ACORDAR.format("a Echo"))
             if self._parece_aparelho(aparelho):
                 # Sem artigo: "o tv" e "o caixa de som" saem errados, e a
                 # frase vai ser falada em voz alta.
@@ -532,15 +637,9 @@ class SpotifyClient:
             # nada" não diz nada.
             return f"Nao achei {_ARTIGO[tipo]} {busca} no Spotify."
 
-        device = await self._device_id(aparelho)
+        onde = await self._onde(aparelho)
         corpo, frase = _como_tocar(achado, tipo)
-
-        await self._call(
-            "PUT",
-            "/me/player/play",
-            params={"device_id": device} if device else None,
-            json=corpo,
-        )
+        await self._dar_play(onde, corpo)
         return frase
 
     async def _buscar_um(self, busca: str, tipo: str) -> dict | None:
@@ -626,19 +725,14 @@ class SpotifyClient:
         if playlist is None:
             return f"Nao achei nenhuma playlist chamada {nome}."
 
-        device = await self._device_id(aparelho)
+        onde = await self._onde(aparelho)
         # Embaralhar **antes** do play. A documentação avisa que a ordem entre
         # chamadas do player não é garantida, mas nesta ordem o pior caso é a
         # playlist começar na primeira música e embaralhar depois; na ordem
         # inversa o shuffle pode cair na faixa errada e pular o que acabou de
         # começar.
-        await self._embaralhar(True, device)
-        await self._call(
-            "PUT",
-            "/me/player/play",
-            params={"device_id": device} if device else None,
-            json={"context_uri": playlist["uri"]},
-        )
+        await self._embaralhar(True, onde.get("id"))
+        await self._dar_play(onde, {"context_uri": playlist["uri"]})
         dono = "sua playlist" if era_sua else "a playlist"
         return f"Tocando {dono} {playlist['name']}."
 
@@ -787,7 +881,8 @@ SPOTIFY_TOOLS: list[Tool] = [
                 "aparelho": {
                     "type": "string",
                     "description": (
-                        "Onde tocar, SO se a pessoa disser ('toca no echo dot'). "
+                        "Onde tocar, SO se a pessoa disser ('toca no echo dot', "
+                        "'toca na alexa'). Mande como ela falou. "
                         "Omita quando ela nao disser: o aparelho padrao e escolhido "
                         "sozinho. NUNCA ponha nome de artista aqui."
                     ),
@@ -841,7 +936,7 @@ SPOTIFY_TOOLS += [
         name="trocar_aparelho",
         description=(
             "Passa a musica que ja esta tocando para outro aparelho, sem parar. "
-            "Use para 'passa pro echo dot', 'joga no computador'. Para comecar "
+            "Use para 'passa pro echo dot', 'joga na alexa', 'joga no computador'. Para comecar "
             "uma musica nova num aparelho, use tocar_musica com o campo aparelho."
         ),
         parameters={
@@ -851,6 +946,21 @@ SPOTIFY_TOOLS += [
                     "type": "string",
                     "description": "Nome, ou parte do nome, do aparelho de destino.",
                 }
+            },
+            "required": ["aparelho"],
+        },
+    ),
+    Tool(
+        name="definir_aparelho_padrao",
+        description=(
+            "Guarda em qual aparelho a musica toca quando a pessoa nao disser onde. "
+            "Use SO para pedidos permanentes: 'toca sempre na echo dot', 'usa o "
+            "computador como padrao'."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "aparelho": {"type": "string", "description": "Nome do aparelho, como a pessoa falou."}
             },
             "required": ["aparelho"],
         },
@@ -925,6 +1035,7 @@ SPOTIFY_DISPATCH: dict[str, str] = {
     "musica_tocando": "tocando_agora",
     "listar_aparelhos": "listar_aparelhos",
     "trocar_aparelho": "trocar_aparelho",
+    "definir_aparelho_padrao": "definir_padrao",
     "listar_playlists": "listar_playlists",
     "embaralhar_musica": "embaralhar",
     "criar_playlist": "criar_playlist",
@@ -959,11 +1070,11 @@ async def executar_spotify(client: SpotifyClient, name: str, args: dict) -> str:
             # `ativar` ausente vira ligar: "embaralha" é o pedido comum, e
             # desligar a pessoa sempre diz com todas as letras.
             return await client.embaralhar(bool(args.get("ativar", True)))
-        if metodo == "trocar_aparelho":
+        if metodo in ("trocar_aparelho", "definir_padrao"):
             aparelho = str(args.get("aparelho") or "").strip()
             if not aparelho:
                 return "falhou: nao disseram para qual aparelho"
-            return await client.trocar_aparelho(aparelho)
+            return await getattr(client, metodo)(aparelho)
         return await getattr(client, metodo)()
     except SpotifyError as exc:
         return str(exc).capitalize() + "."

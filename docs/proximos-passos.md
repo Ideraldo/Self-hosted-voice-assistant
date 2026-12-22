@@ -57,6 +57,9 @@ escrita que não se desfaz por voz não entra.
 
 ### O princípio: o modelo propõe, o código grava
 
+**As perguntas já funcionam** (`gateway/tools/financas.py`, só leitura, desde
+22/12/2026). O que segue é o plano para lançar.
+
 Nenhuma ferramenta que o modelo enxerga grava nada.
 
 1. **Ativação explícita.** Uma frase abre o modo ("anota um gasto", "modo

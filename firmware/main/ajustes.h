@@ -17,3 +17,5 @@ void ajustes_apagar(void);
 
 int ajustes_ler_volume(int padrao);
 void ajustes_gravar_volume(int volume);
+bool ajustes_ler_por_nome(void);          // de fabrica: atende pelo nome
+void ajustes_gravar_por_nome(bool por_nome);
