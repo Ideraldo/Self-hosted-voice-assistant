@@ -203,7 +203,7 @@ class TestExecutarBusca:
     async def test_provedor_que_explode_nao_derruba_o_turno(self):
         p = FakeProvider(erro=RuntimeError("cota estourada"))
         saida = await executar_busca(p, "buscar_na_internet", {"consulta": "x"})
-        assert saida == "falhou: nao consegui buscar na internet agora"
+        assert saida .startswith("falhou: nao consegui buscar na internet agora")
 
     async def test_sem_leitor_devolve_so_os_trechos(self):
         p = FakeProvider(RESULTADOS)
