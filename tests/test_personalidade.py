@@ -1,0 +1,49 @@
+"""O que o prompt promete, e a bancada de conversa que confere no modelo real."""
+
+from __future__ import annotations
+
+import pytest
+
+from gateway.conversation.history import SYSTEM_PROMPT
+from gateway.llm.base import Delta
+from lab.run_conversa import ROTEIROS, conversar, problemas
+
+
+def test_o_prompt_diz_que_falar_com_alguem_e_falar_em_voz_alta():
+    assert "Manda um oi pros meus amigos" in SYSTEM_PROMPT
+    assert "não pra enviar mensagem" in SYSTEM_PROMPT
+
+
+def test_a_regra_de_nao_fingir_acao_continua():
+    assert "NUNCA diga que fez algo sem ter chamado a ferramenta" in SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize("resposta", [
+    "Não consigo enviar mensagens pros seus amigos.",
+    "Como assistente, não tenho opinião sobre isso.",
+    "Eu sou só um assistente de voz.",
+])
+def test_recusa_boba_e_pega(resposta):
+    assert "recusou" in problemas(resposta, None, False, 60)
+
+
+def test_resposta_boa_passa():
+    assert problemas("Oi, Lucas! Oi, Marina! Tudo bem com vocês?", r"lucas.*marina", False, 60) == []
+
+
+def test_lista_e_markdown_sao_pegos():
+    assert problemas("1. Faça isso\n2. Faça aquilo", None, False, 60)
+
+
+async def test_a_conversa_passa_pelo_session_e_junta_as_frases():
+    class LLM:
+        async def respond(self, history, tools):
+            yield Delta(text="Oi, gente! ")
+            yield Delta(text="Tudo bem com vocês?")
+
+    respostas = await conversar(["manda um oi", "de novo"], {"llm": LLM()})
+    assert respostas == ["Oi, gente! Tudo bem com vocês?"] * 2
+
+
+def test_todo_roteiro_tem_frase_e_regra_completa():
+    assert all(len(t) == 4 for _, turnos in ROTEIROS for t in turnos)

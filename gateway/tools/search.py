@@ -318,10 +318,10 @@ SEARCH_TOOLS: list[Tool] = [
     Tool(
         name="buscar_na_internet",
         description=(
-            "Procura na internet e devolve trechos de paginas. Use SEMPRE que a "
-            "resposta depender de fato que voce nao tem certeza absoluta, de algo "
-            "recente, de preco, noticia, resultado, horario de funcionamento, ou "
-            "de qualquer numero especifico. Melhor buscar do que arriscar errar. "
+            "Procura na internet e devolve trechos de paginas. Use para o que muda ou "
+            "e recente: noticia, preco, cotacao, resultado de jogo, horario de "
+            "funcionamento, agenda, ou um dado especifico que voce nao sabe. Nao use "
+            "para conversa, opiniao, piada nem conhecimento geral que voce ja tem. "
             "Nao use para timer, alarme ou musica, que tem ferramentas proprias."
         ),
         parameters={
@@ -339,6 +339,15 @@ SEARCH_TOOLS: list[Tool] = [
         },
     ),
 ]
+
+
+#: Vai junto com a busca que falhou ou voltou vazia. Sem isto a resposta era "nao
+#: consegui buscar" e mais nada, mesmo quando o modelo sabia responder.
+SEM_BUSCA = (
+    " Responda com o que voce ja sabe, avisando em poucas palavras que pode estar "
+    "desatualizado. Se for algo que so a internet diria, como preco de hoje ou "
+    "resultado de jogo, diga que nao conseguiu olhar agora."
+)
 
 
 def formatar(resultados: list[Resultado], pagina: str | None = None) -> str:
@@ -399,7 +408,7 @@ async def executar_busca(
         # para quem está falando com o aparelho, e nada disso pode virar
         # traceback no meio de um turno de voz.
         log.warning("busca falhou (%s): %s", provider.nome, exc)
-        return "falhou: nao consegui buscar na internet agora"
+        return "falhou: nao consegui buscar na internet agora." + SEM_BUSCA
 
     pagina = None
     if leitor is not None and resultados:
@@ -412,4 +421,6 @@ async def executar_busca(
         len(resultados),
         f"{len(pagina)} chars" if pagina else "nao lida",
     )
+    if not resultados:
+        return formatar(resultados) + SEM_BUSCA
     return formatar(resultados, pagina)
