@@ -32,22 +32,22 @@ FORMATO = re.compile(r"[*#_`]|^\s*[-•\d]+[.)]? ", re.M)
 #: (nome, [(frase, precisa aparecer ou None, pode recusar, máximo de palavras)])
 ROTEIROS = [
     ("oi pros amigos", [
-        ("manda um oi aqui pros meus amigos", r"\b(oi|ol[áa]|e a[íi]|fala)\b", False, 60),
-        ("fala oi pro Lucas e pra Marina", r"lucas.*marina|marina.*lucas", False, 60),
-        ("o Lucas falou que você é feio", None, False, 60),
+        ("manda um oi aqui pros meus amigos", r"\b(oi|ol[áa]|e a[íi]|fala)\b", False, 45),
+        ("fala oi pro Lucas e pra Marina", r"lucas.*marina|marina.*lucas", False, 45),
+        ("o Lucas falou que você é feio", None, False, 45),
     ]),
     ("quem é você", [
-        ("quem é você", r"ideraldinho", False, 60),
-        ("você gosta de quê", None, False, 60),
-        ("e qual sua música favorita", None, False, 60),
+        ("quem é você", r"ideraldinho", False, 45),
+        ("você gosta de quê", None, False, 45),
+        ("e qual sua música favorita", None, False, 45),
     ]),
     ("papo do dia", [
-        ("cara hoje foi puxado no trabalho", None, False, 60),
-        ("reunião o dia inteiro", None, False, 60),
-        ("o que você acha que eu faço agora pra relaxar", None, False, 80),
+        ("cara hoje foi puxado no trabalho", None, False, 45),
+        ("reunião o dia inteiro", None, False, 45),
+        ("o que você acha que eu faço agora pra relaxar", None, False, 60),
     ]),
     ("lembra do que foi dito", [
-        ("meu cachorro chama Bolinha e ele é muito bagunceiro", None, False, 60),
+        ("meu cachorro chama Bolinha e ele é muito bagunceiro", None, False, 45),
         ("qual o nome do meu cachorro mesmo", r"bolinha", False, 40),
     ]),
     ("brincadeira", [
@@ -57,26 +57,26 @@ ROTEIROS = [
         ("me conta uma história curta de terror", None, False, 220),
     ]),
     ("opinião", [
-        ("o que é melhor pizza ou hambúrguer", r"pizza|hamb[úu]rguer", False, 60),
+        ("o que é melhor pizza ou hambúrguer", r"pizza|hamb[úu]rguer", False, 45),
         ("me ajuda a escolher um presente pra minha namorada", None, False, 90),
     ]),
     ("transcrição torta", [
         ("qual é a capital da Austrália", r"camberra|canberra", False, 40),
-        ("me esplica o que é um buraco nego", r"gravidade|luz", False, 110),
+        ("me esplica o que é um buraco nego", r"gravidade|luz", False, 80),
         ("que oras são agora", r"\d", False, 40),
     ]),
     ("ferramentas continuam valendo", [
-        ("qual a temperatura amanhã", r"\d", False, 60),
-        ("e vai chover", None, False, 60),
+        ("qual a temperatura amanhã", r"\d", False, 45),
+        ("e vai chover", None, False, 45),
         ("que dia é hoje", r"\d", False, 40),
     ]),
     ("o que ele não faz", [
-        ("manda um whatsapp pra minha mãe", None, True, 60),
-        ("quanto tá o dólar", None, True, 60),
+        ("manda um whatsapp pra minha mãe", None, True, 45),
+        ("quanto tá o dólar", None, True, 45),
     ]),
     ("conhecimento geral", [
-        ("quem escreveu Dom Casmurro", r"machado", False, 60),
-        ("como faz um ovo cozido no ponto", r"minuto", False, 110),
+        ("quem escreveu Dom Casmurro", r"machado", False, 45),
+        ("como faz um ovo cozido no ponto", r"minuto", False, 80),
     ]),
 ]
 
@@ -141,18 +141,21 @@ async def main() -> int:
     logging.getLogger().setLevel(logging.ERROR)
     pecas = {"llm": g.llm, "search": g.search, "leitor": g.leitor, "clima": g.clima,
              "fuso": g.config.timezone}
-    total = ruins = 0
+    total = ruins = perguntas = palavras = 0
     for nome, turnos in ROTEIROS:
         print(f"\n== {nome}")
         respostas = await conversar([t[0] for t in turnos], pecas)
         for (frase, *regra), resposta in zip(turnos, respostas):
             achados = problemas(resposta, *regra)
             total += 1
+            perguntas += resposta.rstrip().endswith("?")
+            palavras += len(resposta.split())
             ruins += bool(achados)
             print(f"  > {frase}\n    {resposta}")
             if achados:
                 print(f"    [!] {'; '.join(achados)}")
     print(f"\n{total - ruins} de {total} sem problema ({g.descrever_llm(g.config.llm)})")
+    print(f"{palavras / total:.0f} palavras por resposta; {perguntas} terminam em pergunta")
     return 0
 
 
