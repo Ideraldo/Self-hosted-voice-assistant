@@ -25,6 +25,7 @@ typedef struct {
 typedef void (*nuvem_ao_evento_t)(const nuvem_evento_t *evento);
 
 void nuvem_iniciar(const ajustes_t *ajustes, nuvem_ao_evento_t ao_evento);
+void nuvem_parar(void);  // token recusado: insistir nao resolve. Nunca de dentro do evento.
 bool nuvem_enviar_frase(const char *texto);
 
 // Manda o audio gravado e devolve o texto (free() por conta de quem chama).
