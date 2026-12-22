@@ -32,5 +32,7 @@ bool nuvem_enviar_frase(const char *texto);
 // NULL = falhou; "" = nao havia fala.
 char *nuvem_transcrever(const int16_t *pcm, size_t amostras);
 
-// Pede a voz da frase e toca conforme chega. `*parar` interrompe no meio.
-bool nuvem_falar(const char *texto, volatile bool *parar);
+// Pede a voz da frase e entrega o WAV aos pedacos. `total` e 0 se o servidor nao
+// disser o tamanho; `receber` devolve false para desistir. So volta no fim.
+typedef bool (*nuvem_receber_t)(void *contexto, const void *dados, int n, int total);
+void nuvem_baixar_voz(const char *texto, nuvem_receber_t receber, void *contexto);

@@ -1,6 +1,6 @@
 """Ferramentas que o LLM pode chamar (plano, seção 3).
 
-Quatro grupos, e a primeira diferença entre eles é onde a execução acontece:
+Cinco grupos, e a primeira diferença entre eles é onde a execução acontece:
 
 - **`device_tools`** — timer, alarme, agenda. O gateway declara e transporta; a
   execução é do dispositivo, sempre (plano, seção 5, regra 3). É o que faz o
@@ -11,6 +11,9 @@ Quatro grupos, e a primeira diferença entre eles é onde a execução acontece:
 - **`clima`** — previsão do tempo e relógio. O gateway executa; como a busca,
   devolvem material para o modelo redigir.
 
+- **`financas`** — perguntas ao Rui Finance, por MCP. O gateway executa e soma;
+  também devolve material. Só leitura.
+
 O que os dois primeiros têm em comum: o resultado já vem redigido para ser
 falado, e vai ao ar sem uma segunda rodada de LLM. Ver D18 -- o modelo
 reescrevendo isso perde item e custa segundos. A busca é a exceção: devolve
@@ -19,6 +22,12 @@ material para o modelo ler, e o turno segue para uma segunda rodada.
 
 from gateway.tools.clima import CLIMA_TOOL_NAMES, CLIMA_TOOLS, Clima, executar_clima
 from gateway.tools.device_tools import DEVICE_TOOLS, TERMINAL_TOOLS, TOOL_TO_INTENT
+from gateway.tools.financas import (
+    FINANCAS_TOOL_NAMES,
+    FINANCAS_TOOLS,
+    Financas,
+    executar_financas,
+)
 from gateway.tools.search import (
     SEARCH_TOOLS,
     Brave,
@@ -48,6 +57,10 @@ __all__ = [
     "CLIMA_TOOL_NAMES",
     "Clima",
     "executar_clima",
+    "FINANCAS_TOOLS",
+    "FINANCAS_TOOL_NAMES",
+    "Financas",
+    "executar_financas",
     "SEARCH_TOOLS",
     "SEARCH_TOOL_NAMES",
     "SearchProvider",

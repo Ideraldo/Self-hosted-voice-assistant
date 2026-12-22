@@ -871,3 +871,71 @@ class TestPareceAMesma:
     )
     def test_criterio(self, pedido, achado, esperado):
         assert _parece_a_mesma(pedido, achado) is esperado
+
+
+ECHO = {"id": "echo", "is_active": False, "name": "Echo Dot de Ideraldo", "type": "Speaker"}
+PC = {"id": "pc", "is_active": True, "name": "RUIPC", "type": "Computer"}
+
+
+class TestEchoDot:
+    """"Toca na minha Alexa": ninguém diz o nome cadastrado, e o Whisper erra o resto."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "dito",
+        ["Alexa", "minha Alexa", "na echo dot", "eco dot", "Eco Dote", "ecodot", "o eco", "Echo-Dot"],
+    )
+    async def test_de_todo_jeito_que_se_fala(self, fake, dito):
+        api, client = fake
+        api.devices = [PC, ECHO]
+        assert await client._device_id(dito) == "echo"
+
+    @pytest.mark.asyncio
+    async def test_echo_com_outro_nome_e_a_unica_caixa(self, fake):
+        api, client = fake
+        api.devices = [PC, {**ECHO, "name": "Quarto"}]
+        assert await client._device_id("alexa") == "echo"
+
+    @pytest.mark.asyncio
+    async def test_dormindo_usa_o_que_foi_visto_antes(self, fake, tmp_path):
+        api, client = fake
+        api.devices = [PC, ECHO]
+        await client.listar_aparelhos()
+        api.devices = [PC]
+        novo = SpotifyClient("id", "secret", tmp_path / "spotify_token.json")  # reiniciou
+        await novo.tocar("Construcao", aparelho="alexa")
+        assert api.ultima_busca == "Construcao"
+        assert await novo._device_id("alexa") == "echo"
+
+    @pytest.mark.asyncio
+    async def test_nunca_vista_explica_em_vez_de_buscar(self, fake):
+        api, client = fake
+        api.devices = [PC]
+        r = await executar_spotify(client, "tocar_musica", {"busca": "x", "aparelho": "Echo Dot"})
+        assert "dormindo" in r and api.ultima_busca is None
+
+    @pytest.mark.asyncio
+    async def test_404_no_play_diz_como_acordar(self, fake):
+        api, client = fake
+        api.devices = [ECHO]
+        await client.aparelhos()
+        api.status = 404
+        with pytest.raises(SpotifyError, match="Echo Dot de Ideraldo esta dormindo"):
+            await client._dar_play({"id": "echo", "name": ECHO["name"]}, {})
+
+    @pytest.mark.asyncio
+    async def test_letra_errada_no_nome_do_computador(self, fake):
+        api, client = fake
+        api.devices = [ECHO, PC]
+        assert await client._device_id("rui pece") == "pc"
+
+    @pytest.mark.asyncio
+    async def test_padrao_vale_depois_de_reiniciar(self, fake, tmp_path):
+        api, client = fake
+        api.devices = [PC, ECHO]
+        r = await executar_spotify(client, "definir_aparelho_padrao", {"aparelho": "alexa"})
+        assert "Echo Dot de Ideraldo" in r
+        novo = SpotifyClient(
+            "id", "secret", tmp_path / "spotify_token.json", preferido="Ideraldinho"
+        )
+        assert await novo._device_id() == "echo"

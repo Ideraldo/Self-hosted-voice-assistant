@@ -118,7 +118,8 @@ O que notar:
 | device_tools | `gateway/tools/device_tools.py` | declara as 4 ferramentas de agenda e quais são terminais |
 | spotify | `gateway/tools/spotify.py`, `spotify_auth.py` | 11 ferramentas de música, token e escopo |
 | search | `gateway/tools/search.py` | `buscar_na_internet`, DuckDuckGo, Brave, leitor de página |
-| Cliente MCP | `gateway/tools/mcp_client.py`, `financas_auth.py` | transporte MCP e autorização OAuth do app de finanças; ainda não ligado à Session |
+| Cliente MCP | `gateway/tools/mcp_client.py`, `financas_auth.py` | transporte MCP e autorização OAuth do app de finanças |
+| Finanças | `gateway/tools/financas.py` | perguntas ao Rui Finance, só leitura; período, filtro e soma são do código |
 | Dinheiro falado | `gateway/tools/dinheiro.py` | valor, data e confirmação por extenso, só funções puras; ainda não ligado à Session |
 | Tempos do turno | `gateway/timing.py` | marca e loga cada etapa |
 | Contrato | `common/messages.py`, `common/serialization.py` | os tipos de mensagem e o JSON |

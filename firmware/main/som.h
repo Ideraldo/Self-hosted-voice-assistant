@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "fala.h"
 
 #define SOM_TAXA_DE_GRAVACAO 16000  // o que o Whisper do gateway quer
 
@@ -15,9 +16,18 @@ typedef enum {
 
 void som_iniciar(void);
 
+// Um bloco do microfone (FALA_BLOCO_MS, mono, 16 kHz), ja aberto por
+// som_escutar. Com o nivel dele em `*nivel`. false = o microfone falhou.
+bool som_escutar(void);
+bool som_bloco(int16_t *mono, float *nivel);
+
 // Grava em `pcm` (16 bits, mono, 16 kHz) ate a pessoa parar de falar, ate
 // `*parar` virar true, ou ate encher. Devolve em `*amostras` quanto gravou.
-gravacao_t som_gravar(int16_t *pcm, size_t capacidade, size_t *amostras, volatile bool *parar);
+// `fundo` NULL: comecou por um toque. Senao o microfone ja estava aberto: as
+// `*amostras` que vierem em `pcm` sao o que foi dito ate aqui, e `fundo` e o
+// barulho do quarto que ja se conhece.
+gravacao_t som_gravar(int16_t *pcm, size_t capacidade, size_t *amostras, volatile bool *parar,
+                     const fala_estado_t *fundo);
 
 // Tocar e em tres tempos, porque o audio chega aos pedacos pela rede.
 bool som_tocar_inicio(int taxa, int canais);

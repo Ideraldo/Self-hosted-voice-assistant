@@ -74,3 +74,23 @@ void ajustes_gravar_volume(int volume)
     nvs_commit(h);
     nvs_close(h);
 }
+
+bool ajustes_ler_por_nome(void)
+{
+    nvs_handle_t h;
+    uint8_t v = 1;
+    if (nvs_open(ESPACO, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "por_nome", &v);
+        nvs_close(h);
+    }
+    return v;
+}
+
+void ajustes_gravar_por_nome(bool por_nome)
+{
+    nvs_handle_t h;
+    if (nvs_open(ESPACO, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u8(h, "por_nome", por_nome);
+    nvs_commit(h);
+    nvs_close(h);
+}

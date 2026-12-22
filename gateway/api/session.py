@@ -37,6 +37,8 @@ from gateway.tools import (
     DEVICE_TOOLS,
     CLIMA_TOOL_NAMES,
     CLIMA_TOOLS,
+    FINANCAS_TOOL_NAMES,
+    FINANCAS_TOOLS,
     SEARCH_TOOL_NAMES,
     SEARCH_TOOLS,
     SPOTIFY_TOOL_NAMES,
@@ -44,6 +46,7 @@ from gateway.tools import (
     TERMINAL_TOOLS,
     executar_busca,
     executar_clima,
+    executar_financas,
     executar_spotify,
 )
 
@@ -173,6 +176,7 @@ class Session:
         leitor: object | None = None,
         llm_retries: int = 0,
         clima: object | None = None,
+        financas: object | None = None,
         fuso: str = "America/Sao_Paulo",
         reabrir_em_pergunta: int = 0,
     ) -> None:
@@ -189,6 +193,7 @@ class Session:
         # provedor ele fica pendurado sem nunca ser chamado, e tudo bem.
         self._leitor = leitor
         self._clima = clima
+        self._financas = financas
         self._fuso = fuso
         self._tools = (
             DEVICE_TOOLS
@@ -197,6 +202,7 @@ class Session:
             # O relogio vai sempre: nao depende de rede. A previsao so e
             # declarada com cliente, pelo mesmo motivo do Spotify (D19).
             + [t for t in CLIMA_TOOLS if clima is not None or t.name == "data_e_hora"]
+            + (FINANCAS_TOOLS if financas is not None else [])
         )
         # Ver `_pedir_resposta`. Vale por um turno só: `_turn` zera no começo.
         self._expects_reply = False
@@ -538,6 +544,8 @@ class Session:
             return await executar_busca(self._search, nome, args, self._leitor)
         if nome in CLIMA_TOOL_NAMES:
             return await executar_clima(self._clima, nome, args, self._fuso)
+        if nome in FINANCAS_TOOL_NAMES:
+            return await executar_financas(self._financas, nome, args)
         if nome in SPOTIFY_TOOL_NAMES:
             # O gateway executa: o segredo mora aqui.
             return await executar_spotify(self._spotify, nome, args)
