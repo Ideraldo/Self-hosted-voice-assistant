@@ -73,6 +73,10 @@ Os três valores ficam na memória da placa, não no binário: o binário é pú
 | segurar **+** por 1 s | ligado | mostra ou esconde o debug |
 | segurar **+** | ao ligar | refaz a configuração |
 
+Quando ele termina com uma pergunta, o microfone **reabre sozinho**, sem toque:
+é só responder. Sem resposta em 7 s, ele desiste. Isso é do gateway
+(`REABRIR_EM_PERGUNTA`, 0 desliga) e vale até três vezes seguidas.
+
 O volume fica guardado. O botão do meio (PWR) é da placa: ainda não tem função aqui.
 
 O rosto diz o estado sem texto: antena acesa e ondas é ouvindo, reticências na

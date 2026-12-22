@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import re
 import time
 import uuid
 from fastapi import WebSocket, WebSocketDisconnect
@@ -154,6 +155,13 @@ def _fim_de_frase(texto: str) -> bool:
     return True
 
 
+#: "Posso ajudar em mais alguma coisa?" tem interrogação e não pergunta nada:
+#: ninguém responde, e o microfone ficaria aberto à toa.
+OFERTA_PRONTA = re.compile(
+    r"(ajudar|precisa|quer|deseja)[^.?!]*\b(mais alguma|alguma outra|outra) coisa[^.?!]*\?\s*$", re.I
+)
+
+
 class Session:
     def __init__(
         self,
@@ -166,6 +174,7 @@ class Session:
         llm_retries: int = 0,
         clima: object | None = None,
         fuso: str = "America/Sao_Paulo",
+        reabrir_em_pergunta: int = 0,
     ) -> None:
         self._ws = websocket
         self._llm = llm
@@ -191,10 +200,26 @@ class Session:
         )
         # Ver `_pedir_resposta`. Vale por um turno só: `_turn` zera no começo.
         self._expects_reply = False
+        # Quantas perguntas seguidas do modelo reabrem o microfone. O teto existe
+        # porque quem responde pode ser a TV: sem ele, ela e o aparelho
+        # conversariam a noite inteira, pagando LLM.
+        self._reabrir_em_pergunta = reabrir_em_pergunta
+        self._perguntas_seguidas = 0
         # Quantas vezes repetir o pedido ao LLM que falhou antes de começar a
         # responder. Zero aqui; quem liga é o `gateway.main`, e só sem reserva
         # -- com reserva, a retentativa é o outro provedor.
         self._llm_retries = llm_retries
+
+    def _conversa_segue(self, answer: str) -> bool:
+        """O modelo perguntou de verdade, e ainda cabe reabrir o microfone?"""
+        if not answer.rstrip().endswith("?") or OFERTA_PRONTA.search(answer):
+            self._perguntas_seguidas = 0
+            return False
+        self._perguntas_seguidas += 1
+        if self._perguntas_seguidas > self._reabrir_em_pergunta:
+            self._perguntas_seguidas = 0
+            return False
+        return True
 
     def _pedir_resposta(self) -> None:
         """Marca que este turno termina numa pergunta ao usuário.
@@ -314,7 +339,7 @@ class Session:
         # o fio, e o turno comum continua idêntico ao de antes dele existir.
         # Turno sem resposta (o modelo caiu no meio) também não pergunta nada,
         # mesmo que uma ferramenta tenha pedido antes da queda.
-        perguntou = self._expects_reply and bool(answer)
+        perguntou = bool(answer) and (self._expects_reply or self._conversa_segue(answer))
         await self._send(StateMessage(value=State.IDLE, expects_reply=True if perguntou else None))
         turn.report()
 
