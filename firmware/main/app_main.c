@@ -15,17 +15,20 @@
 
 static const char *TAG = "ideraldinho";
 
-#define BOTAO_KEY GPIO_NUM_18   // "+/KEY": segurar ao ligar refaz a configuracao
+#define BOTAO_KEY GPIO_NUM_18   // "+/KEY": ao ligar refaz a configuracao; depois, liga e desliga o debug
 #define BOTAO_BOOT GPIO_NUM_0   // "BOOT": vale como um toque na tela
 
 static void vigiar_botao(void *arg)
 {
     (void)arg;
-    bool antes = true;
+    bool antes = true, key_antes = true;
     for (;;) {
         bool solto = gpio_get_level(BOTAO_BOOT);
         if (antes && !solto) assistente_toque();
         antes = solto;
+        bool key = gpio_get_level(BOTAO_KEY);
+        if (key_antes && !key) rosto_debug_alternar();
+        key_antes = key;
         vTaskDelay(pdMS_TO_TICKS(30));
     }
 }
@@ -61,6 +64,6 @@ void app_main(void)
     }
     rosto_aviso("Procurando o gateway");
 
-    xTaskCreate(vigiar_botao, "botao", 3072, NULL, 4, NULL);
+    xTaskCreate(vigiar_botao, "botao", 4096, NULL, 4, NULL);
     assistente_rodar(&ajustes);
 }

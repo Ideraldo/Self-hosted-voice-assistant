@@ -1,7 +1,9 @@
 #include "rosto.h"
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 #include "bsp/esp-bsp.h"
+#include "esp_log.h"
 #include "esp_random.h"
 #include "lvgl.h"
 
@@ -36,6 +38,13 @@ static lv_obj_t *s_corpo[8], *s_sombra[2], *s_lampada[2], *s_onda[6];
 static lv_obj_t *s_normal[2], *s_feliz[2][3], *s_fechado[2];
 static lv_obj_t *s_bochecha[2], *s_sorriso[3], *s_boca_o, *s_boca_aberta, *s_ponto[3];
 static int s_n_corpo;
+
+#define DEBUG_LINHAS 3
+#define DEBUG_COLUNAS 40
+static lv_obj_t *s_debug;
+static volatile bool s_debug_ligado = true;
+static char s_linhas[DEBUG_LINHAS][DEBUG_COLUNAS + 1];
+static bool s_ultima_viva;
 
 static lv_obj_t *caixa(lv_obj_t *pai)
 {
@@ -140,6 +149,15 @@ static void montar(void)
     lv_label_set_text(s_texto, "");
     lv_obj_center(s_texto);
     ver(s_texto, false);
+
+    s_debug = lv_label_create(tela);
+    lv_obj_set_width(s_debug, 430);
+    lv_label_set_long_mode(s_debug, LV_LABEL_LONG_MODE_CLIP);
+    lv_obj_set_style_text_color(s_debug, lv_color_hex(COR_ACESO), 0);
+    lv_obj_set_style_text_font(s_debug, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_align(s_debug, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(s_debug, "");
+    lv_obj_align(s_debug, LV_ALIGN_BOTTOM_MID, 0, -8);
 }
 
 typedef enum { OLHO_NORMAL, OLHO_FELIZ, OLHO_FECHADO } olho_t;
@@ -240,7 +258,9 @@ static void quadro(lv_timer_t *timer)
         passeio_y = (int)(esp_random() % 13) - 6;
     }
     int respiro = (e == ROSTO_PARADO && (t / 12) % 2) ? 3 : 0;
-    lv_obj_set_pos(s_bicho, passeio_x, passeio_y + respiro);
+    // Com o debug ligado ele sobe, para o texto caber embaixo dos pes.
+    int subida = s_debug_ligado ? 38 : 0;
+    lv_obj_set_pos(s_bicho, passeio_x, passeio_y + respiro - subida);
 
     brilho(t - s_parado_desde > REPOUSO_APOS ? BRILHO_REPOUSO : BRILHO_ATIVO);
 }
@@ -281,5 +301,58 @@ void rosto_aviso(const char *formato, ...)
     lv_label_set_text(s_texto, texto);
     lv_obj_center(s_texto);
     ver(s_texto, texto[0] != '\0');
+    bsp_display_unlock();
+}
+
+// A fonte da tela so tem ASCII: "amanhã" vira "amanha", e o resto vira "?".
+static void sem_acento(char *s)
+{
+    static const char tabela[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy";
+    unsigned char *o = (unsigned char *)s;
+    for (unsigned char *p = (unsigned char *)s; *p; p++) {
+        if (*p == 0xC3 && p[1] >= 0x80 && p[1] < 0xC0) *o++ = tabela[*++p - 0x80];
+        else if (*p >= 0xC0) *o++ = '?';
+        else if (*p < 0x80) *o++ = *p == '\n' ? ' ' : *p;
+    }
+    *o = '\0';
+}
+
+static void linha_de_debug(bool viva, const char *formato, va_list args)
+{
+    char texto[200];
+    vsnprintf(texto, sizeof(texto), formato, args);
+    ESP_LOGI("debug", "%s", texto);
+    sem_acento(texto);
+
+    bsp_display_lock(0);
+    if (!s_ultima_viva) memmove(s_linhas[0], s_linhas[1], sizeof(s_linhas) - sizeof(s_linhas[0]));
+    s_ultima_viva = viva;
+    snprintf(s_linhas[DEBUG_LINHAS - 1], sizeof(s_linhas[0]), "%.*s", DEBUG_COLUNAS, texto);
+    if (s_debug_ligado) lv_label_set_text_fmt(s_debug, "%s\n%s\n%s", s_linhas[0], s_linhas[1], s_linhas[2]);
+    bsp_display_unlock();
+}
+
+void rosto_depurar(const char *formato, ...)
+{
+    va_list args;
+    va_start(args, formato);
+    linha_de_debug(false, formato, args);
+    va_end(args);
+}
+
+void rosto_depurar_vivo(const char *formato, ...)
+{
+    va_list args;
+    va_start(args, formato);
+    linha_de_debug(true, formato, args);
+    va_end(args);
+}
+
+void rosto_debug_alternar(void)
+{
+    bsp_display_lock(0);
+    s_debug_ligado = !s_debug_ligado;
+    if (s_debug_ligado) lv_label_set_text_fmt(s_debug, "%s\n%s\n%s", s_linhas[0], s_linhas[1], s_linhas[2]);
+    lv_obj_set_hidden(s_debug, !s_debug_ligado);
     bsp_display_unlock();
 }

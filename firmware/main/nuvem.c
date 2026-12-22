@@ -5,11 +5,10 @@
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
-#include "esp_log.h"
 #include "esp_websocket_client.h"
+#include "esp_timer.h"
+#include "rosto.h"
 #include "som.h"
-
-static const char *TAG = "nuvem";
 
 static ajustes_t s_ajustes;
 static nuvem_ao_evento_t s_ao_evento;
@@ -202,19 +201,19 @@ char *nuvem_transcrever(const int16_t *pcm, size_t amostras)
 
     char *texto = NULL;
     char corpo[1024] = {0};
-    if (esp_http_client_open(c, sizeof(cab) + bytes) != ESP_OK) goto fim;
-    if (!escrever(c, cab, sizeof(cab)) || !escrever(c, pcm, bytes)) goto fim;
-    if (esp_http_client_fetch_headers(c) < 0) goto fim;
+    int64_t inicio = esp_timer_get_time();
+    esp_err_t aberto = esp_http_client_open(c, sizeof(cab) + bytes);
+    if (aberto != ESP_OK) { rosto_depurar("/stt: %s", esp_err_to_name(aberto)); goto fim; }
+    if (!escrever(c, cab, sizeof(cab)) || !escrever(c, pcm, bytes)) { rosto_depurar("/stt: envio cortado"); goto fim; }
+    if (esp_http_client_fetch_headers(c) < 0) { rosto_depurar("/stt: sem resposta"); goto fim; }
     int status = esp_http_client_get_status_code(c);
     int total = 0, n;
     while (total < (int)sizeof(corpo) - 1
            && (n = esp_http_client_read(c, corpo + total, sizeof(corpo) - 1 - total)) > 0) {
         total += n;
     }
-    if (status != 200) {
-        ESP_LOGW(TAG, "/stt respondeu %d", status);
-        goto fim;
-    }
+    rosto_depurar("/stt %d em %.1fs", status, (esp_timer_get_time() - inicio) / 1e6);
+    if (status != 200) goto fim;
     cJSON *j = cJSON_Parse(corpo);
     const char *t = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "text")) : NULL;
     if (t) texto = strdup(t);
@@ -248,10 +247,11 @@ bool nuvem_falar(const char *texto, volatile bool *parar)
     if (!c || !buf) goto fim;
 
     int tam = strlen(corpo);
-    if (esp_http_client_open(c, tam) != ESP_OK || !escrever(c, corpo, tam)) goto fim;
-    if (esp_http_client_fetch_headers(c) < 0) goto fim;
+    esp_err_t aberto = esp_http_client_open(c, tam);
+    if (aberto != ESP_OK) { rosto_depurar("/tts: %s", esp_err_to_name(aberto)); goto fim; }
+    if (!escrever(c, corpo, tam) || esp_http_client_fetch_headers(c) < 0) { rosto_depurar("/tts: sem resposta"); goto fim; }
     if (esp_http_client_get_status_code(c) != 200) {
-        ESP_LOGW(TAG, "/tts respondeu %d", esp_http_client_get_status_code(c));
+        rosto_depurar("/tts %d", esp_http_client_get_status_code(c));
         goto fim;
     }
 
@@ -277,6 +277,7 @@ bool nuvem_falar(const char *texto, volatile bool *parar)
             int bits = cab[f + 22] | cab[f + 23] << 8;
             if (bits != 16 || canais < 1 || canais > 2 || !som_tocar_inicio(taxa, canais)) goto fim;
             tocando = true;
+            rosto_depurar("voz: %d Hz, %d canal", taxa, canais);
             quadro = 2 * canais;
             // O PCM comeca logo depois do "data" e do tamanho dele.
             int inicio = d + 8 - antes;
@@ -292,6 +293,7 @@ bool nuvem_falar(const char *texto, volatile bool *parar)
 
 fim:
     if (tocando) som_tocar_fim();
+    else if (!*parar) rosto_depurar("nao toquei a resposta");
     if (c) { esp_http_client_close(c); esp_http_client_cleanup(c); }
     free(buf);
     free(corpo);

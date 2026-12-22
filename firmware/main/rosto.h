@@ -17,3 +17,9 @@ void rosto_alegre(void);    // um instante de olhos sorrindo
 void rosto_confuso(void);   // um instante de "nao entendi"
 // Texto por cima do rosto. So para a configuracao inicial; "" tira o texto.
 void rosto_aviso(const char *formato, ...) __attribute__((format(printf, 1, 2)));
+
+// Modo debug: cada passo do turno sai pela USB e, com o debug ligado, em tres
+// linhas embaixo do rosto. O `vivo` troca a ultima linha em vez de somar outra.
+void rosto_depurar(const char *formato, ...) __attribute__((format(printf, 1, 2)));
+void rosto_depurar_vivo(const char *formato, ...) __attribute__((format(printf, 1, 2)));
+void rosto_debug_alternar(void);
