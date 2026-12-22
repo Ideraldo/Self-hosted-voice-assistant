@@ -454,6 +454,26 @@ class TestGateway:
 
         assert socket.idles() == [{"type": "state", "value": "idle"}]
 
+    async def _idles(self, store, respostas, limite):
+        socket = SocketComDispositivo(["x"] * len(respostas), LocalServices(store))
+        llm = LLMRoteirizado([[Delta(text=r)] for r in respostas])
+        await Session(
+            websocket=socket, llm=llm, expected_token="t", reabrir_em_pergunta=limite
+        ).run()
+        return [bool(m.get("expects_reply")) for m in socket.idles()]
+
+    async def test_ligado_a_pergunta_de_conversa_reabre_o_microfone(self, store):
+        respostas = ["Pizza. E você, qual é o seu time?", "Boa escolha."]
+        assert await self._idles(store, respostas, 3) == [True, False]
+
+    async def test_oferta_pronta_nao_reabre(self, store):
+        respostas = ["Feito. Posso ajudar em mais alguma coisa?", "Oi. Quer mais alguma coisa?"]
+        assert await self._idles(store, respostas, 3) == [False, False]
+
+    async def test_perguntas_sem_fim_param_no_limite(self, store):
+        """Uma TV ligada responde a qualquer pergunta."""
+        assert await self._idles(store, ["Ah é?"] * 5, 3) == [True, True, True, False, True]
+
     async def test_cancelamento_ambiguo_pede_resposta_e_o_turno_seguinte_nao(self, store):
         store.add("timer", fire_at=time.time() + 600, label=None)
         store.add("alarme", fire_at=time.time() + 3600, label=None)

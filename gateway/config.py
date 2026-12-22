@@ -96,6 +96,9 @@ class GatewayConfig:
     # estar em outro comodo. Enquanto a Pi nao existe, o nome nao casa com nada
     # e a escolha cai para o aparelho ativo, como antes.
     spotify_device: str = os.getenv("SPOTIFY_DEVICE", "Ideraldinho")
+    # Quando a resposta termina em pergunta, o aparelho reabre o microfone
+    # sozinho. O numero e quantas vezes seguidas; 0 desliga.
+    reabrir_em_pergunta: int = int(os.getenv("REABRIR_EM_PERGUNTA", "3"))
     # Previsao do tempo (Open-Meteo, sem chave) e relogio. WEATHER_CITY e a
     # cidade de casa: vale quando a pergunta nao diz cidade. "off" desliga a
     # previsao. TIMEZONE e o fuso em que "que horas sao" e respondido -- o do
