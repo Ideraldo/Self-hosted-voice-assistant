@@ -130,10 +130,11 @@ void assistente_rodar(const ajustes_t *ajustes)
             break;
         case NUVEM_CAIU:
             no_ar = em_turno = false;
-            rosto_depurar("a conexao caiu");
+            rosto_depurar("a conexao caiu; tentando de novo");
             rosto_estado(ROSTO_FORA_DO_AR);
             break;
         case NUVEM_RECUSOU:
+            nuvem_parar();
             rosto_aviso("O gateway recusou o token.\n\nSegure o botao KEY ao ligar\npara configurar de novo.");
             break;
         case NUVEM_FALA:

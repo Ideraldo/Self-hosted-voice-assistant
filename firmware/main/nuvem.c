@@ -128,6 +128,10 @@ void nuvem_iniciar(const ajustes_t *ajustes, nuvem_ao_evento_t ao_evento)
         .uri = uri,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .reconnect_timeout_ms = 3000,
+        // Reiniciar o gateway fecha o fio com aperto de mao, e por padrao a
+        // biblioteca trata isso como despedida: a cada atualizacao do servidor
+        // a caixinha ficava cinza ate alguem tirar da tomada (22/12/2026).
+        .enable_close_reconnect = true,
         .network_timeout_ms = 10000,
         // O fio morre calado atras de NAT e proxy; o ping descobre em segundos.
         .ping_interval_sec = 15,
@@ -138,6 +142,11 @@ void nuvem_iniciar(const ajustes_t *ajustes, nuvem_ao_evento_t ao_evento)
     s_ws = esp_websocket_client_init(&cfg);
     esp_websocket_register_events(s_ws, WEBSOCKET_EVENT_ANY, ao_ws, NULL);
     esp_websocket_client_start(s_ws);
+}
+
+void nuvem_parar(void)
+{
+    esp_websocket_client_stop(s_ws);
 }
 
 bool nuvem_enviar_frase(const char *texto)
