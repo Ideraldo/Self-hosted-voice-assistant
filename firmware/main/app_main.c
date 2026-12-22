@@ -15,17 +15,28 @@
 
 static const char *TAG = "ideraldinho";
 
-#define BOTAO_KEY GPIO_NUM_18   // "+/KEY": segurar ao ligar refaz a configuracao
-#define BOTAO_BOOT GPIO_NUM_0   // "BOOT": vale como um toque na tela
+#define SEGURAR 27             // passos de 30 ms: segurar por 0,8 s
+#define BOTAO_KEY GPIO_NUM_18   // "+/KEY": aumenta o volume; segurar mostra ou esconde o debug;
+                                // segurar ao ligar refaz a configuracao
+#define BOTAO_BOOT GPIO_NUM_0   // "BOOT/-": diminui o volume
 
-static void vigiar_botao(void *arg)
+static void vigiar_botoes(void *arg)
 {
     (void)arg;
-    bool antes = true;
+    int key = 0;
+    bool menos_antes = false;
     for (;;) {
-        bool solto = gpio_get_level(BOTAO_BOOT);
-        if (antes && !solto) assistente_toque();
-        antes = solto;
+        bool menos = !gpio_get_level(BOTAO_BOOT);
+        if (menos && !menos_antes) assistente_volume(-10);
+        menos_antes = menos;
+
+        // O "+" so vale ao soltar: antes disso ainda pode ser um segurar.
+        if (!gpio_get_level(BOTAO_KEY)) {
+            if (++key == SEGURAR) rosto_debug_alternar();
+        } else {
+            if (key > 0 && key < SEGURAR) assistente_volume(+10);
+            key = 0;
+        }
         vTaskDelay(pdMS_TO_TICKS(30));
     }
 }
@@ -61,6 +72,6 @@ void app_main(void)
     }
     rosto_aviso("Procurando o gateway");
 
-    xTaskCreate(vigiar_botao, "botao", 3072, NULL, 4, NULL);
+    xTaskCreate(vigiar_botoes, "botoes", 4096, NULL, 4, NULL);
     assistente_rodar(&ajustes);
 }

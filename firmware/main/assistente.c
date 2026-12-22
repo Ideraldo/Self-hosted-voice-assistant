@@ -2,19 +2,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_heap_caps.h"
-#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "nuvem.h"
 #include "rosto.h"
 #include "som.h"
 
-static const char *TAG = "assistente";
-
 #define GRAVACAO_MAXIMA_S 20
 #define RESPOSTA_MAXIMA_MS 45000  // sem noticia do gateway por isto: desiste do turno
 
-typedef enum { EV_TOQUE, EV_NUVEM } origem_t;
+typedef enum { EV_TOQUE, EV_NUVEM, EV_BIPE } origem_t;
 typedef struct {
     origem_t origem;
     nuvem_evento_t nuvem;
@@ -37,6 +34,15 @@ void assistente_toque(void)
         s_parar_fala = true;       // "ja entendi, pode parar"
     } else if (s_fila) {
         evento_t e = {.origem = EV_TOQUE};
+        xQueueSend(s_fila, &e, 0);
+    }
+}
+
+void assistente_volume(int passo)
+{
+    rosto_volume(som_volume_mudar(passo));
+    if (!s_gravando && !s_falando && s_fila) {
+        evento_t e = {.origem = EV_BIPE};  // quem toca e a tarefa principal
         xQueueSend(s_fila, &e, 0);
     }
 }
@@ -67,12 +73,15 @@ static bool ouvir(void)
     char *texto = nuvem_transcrever(s_pcm, amostras);
     bool enviado = false;
     if (!texto) {
-        ESP_LOGW(TAG, "a transcricao falhou");
         rosto_confuso();
     } else if (texto[0] != '\0') {
-        ESP_LOGI(TAG, "ouvi: %s", texto);
+        rosto_depurar("ouvi: %s", texto);
         enviado = nuvem_enviar_frase(texto);
-        if (!enviado) rosto_confuso();
+        if (!enviado) { rosto_depurar("sem conexao para mandar"); rosto_confuso(); }
+    } else {
+        // Antes ele so voltava a ficar parado, e parecia ter ignorado a pessoa.
+        rosto_depurar("nao entendi nenhuma palavra");
+        rosto_confuso();
     }
     free(texto);
     if (!enviado) rosto_estado(ROSTO_PARADO);
@@ -87,13 +96,13 @@ void assistente_rodar(const ajustes_t *ajustes)
 
     nuvem_iniciar(ajustes, ao_evento_da_nuvem);
 
-    bool no_ar = false, em_turno = false, calado = false, falou = false;
+    bool no_ar = false, em_turno = false, calado = false, falou = false, ja_apitou = false;
     for (;;) {
         evento_t e;
         TickType_t espera = em_turno ? pdMS_TO_TICKS(RESPOSTA_MAXIMA_MS) : portMAX_DELAY;
         if (xQueueReceive(s_fila, &e, espera) != pdTRUE) {
             // O gateway sumiu no meio do turno: melhor admitir que ficar "pensando".
-            ESP_LOGW(TAG, "turno sem resposta");
+            rosto_depurar("o servidor nao respondeu");
             em_turno = false;
             rosto_confuso();
             rosto_estado(no_ar ? ROSTO_PARADO : ROSTO_FORA_DO_AR);
@@ -106,20 +115,29 @@ void assistente_rodar(const ajustes_t *ajustes)
             continue;
         }
 
+        if (e.origem == EV_BIPE) {
+            if (!em_turno) som_bipe();
+            continue;
+        }
+
         switch (e.nuvem.tipo) {
         case NUVEM_CONECTOU:
             no_ar = true;
             rosto_aviso("%s", "");
+            rosto_depurar("conectado: toque para falar");
+            if (!ja_apitou) { ja_apitou = true; som_bipe(); }
             rosto_estado(ROSTO_PARADO);
             break;
         case NUVEM_CAIU:
             no_ar = em_turno = false;
+            rosto_depurar("a conexao caiu");
             rosto_estado(ROSTO_FORA_DO_AR);
             break;
         case NUVEM_RECUSOU:
             rosto_aviso("O gateway recusou o token.\n\nSegure o botao KEY ao ligar\npara configurar de novo.");
             break;
         case NUVEM_FALA:
+            rosto_depurar("digo: %s", e.nuvem.texto);
             if (!calado) {
                 rosto_estado(ROSTO_FALANDO);
                 s_parar_fala = false;
@@ -145,6 +163,7 @@ void assistente_rodar(const ajustes_t *ajustes)
             }
             break;
         case NUVEM_ERRO:
+            rosto_depurar("o servidor mandou um erro");
             rosto_confuso();
             break;
         }

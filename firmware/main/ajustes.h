@@ -14,3 +14,6 @@ void ajustes_iniciar(void);
 bool ajustes_ler(ajustes_t *a);            // false = ainda nao configurado
 bool ajustes_gravar(const ajustes_t *a);
 void ajustes_apagar(void);
+
+int ajustes_ler_volume(int padrao);
+void ajustes_gravar_volume(int volume);

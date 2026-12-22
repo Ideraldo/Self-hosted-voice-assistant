@@ -14,18 +14,20 @@ três endereços que o cliente web usa.
 | voz da resposta | gateway | `POST /tts`, tocado conforme chega |
 | rosto | placa | o mesmo personagem do cliente web |
 
-**Estado: compila no CI, nunca rodou em placa.** Ela ainda não chegou. O que
-está garantido é a compilação contra o pacote oficial da placa
-(`waveshare/esp32_s3_touch_amoled_2_16`), que é quem conhece os pinos.
+**Estado (22/12/2026): roda na placa.** Tela, toque, portal, Wi-Fi e conexão com
+o gateway funcionam. A volta completa (ouvir, transcrever, responder em voz
+alta) ainda está sendo acertada com o modo debug.
 
 ## Gravar
 
-Precisa de um cabo USB-C **de dados** e de Python no PC.
+Precisa de um cabo USB-C **de dados** e de Python no PC. Cabo só de carga acende
+a tela e o PC não vê nada: foram três até achar um que servisse.
 
 ```powershell
 pip install esptool
+cd $HOME\Downloads
 curl.exe -L -o ideraldinho-caixinha.bin https://github.com/Ideraldo/Self-hosted-voice-assistant/releases/download/caixinha/ideraldinho-caixinha.bin
-python -m esptool --chip esp32s3 write_flash 0x0 ideraldinho-caixinha.bin
+python -m esptool --chip esp32s3 write-flash 0x0 ideraldinho-caixinha.bin
 ```
 
 O `esptool` acha a porta sozinho. Se ele não achar a placa, tire o cabo, segure
@@ -33,6 +35,17 @@ O `esptool` acha a porta sozinho. Se ele não achar a placa, tire o cabo, segure
 
 Para voltar ao programa de fábrica, o binário está no repositório da Waveshare
 (`ESP32-S3-Touch-AMOLED-2.16`, pasta `firmware/`) e se grava do mesmo jeito.
+
+### Atualizar sem perder a configuração
+
+O arquivo completo apaga o Wi-Fi e o token gravados na placa. Depois da primeira
+vez, use o de atualização, que vai em **0x10000**:
+
+```powershell
+cd $HOME\Downloads
+curl.exe -L -o ideraldinho-atualizacao.bin https://github.com/Ideraldo/Self-hosted-voice-assistant/releases/download/caixinha/ideraldinho-atualizacao.bin
+python -m esptool --chip esp32s3 write-flash 0x10000 ideraldinho-atualizacao.bin
+```
 
 ## Primeira configuração
 
@@ -52,12 +65,37 @@ Os três valores ficam na memória da placa, não no binário: o binário é pú
 
 | gesto | quando | o que faz |
 |---|---|---|
-| toque na tela (ou **BOOT**) | parado | começa a ouvir |
+| toque na tela | parado | começa a ouvir |
 | toque | ouvindo | manda o que já foi dito, sem esperar o silêncio |
 | toque | falando | interrompe a resposta |
+| botão **+** (KEY) | ligado | aumenta o volume, com barra na tela e bipe |
+| botão **−** (BOOT) | ligado | diminui o volume |
+| segurar **+** por 1 s | ligado | mostra ou esconde o debug |
+| segurar **+** | ao ligar | refaz a configuração |
+
+O volume fica guardado. O botão do meio (PWR) é da placa: ainda não tem função aqui.
 
 O rosto diz o estado sem texto: antena acesa e ondas é ouvindo, reticências na
 boca é pensando, boca mexendo é falando, cinza de olhos fechados é sem conexão.
+
+## Modo debug
+
+Vem ligado por enquanto. Três linhas embaixo do rosto contam cada passo do
+turno, e o mesmo texto sai pela USB. Segurar **+** esconde e mostra.
+
+| linha | o que diz |
+|---|---|
+| `mic 640 (fala > 210) ouvindo` | nível do microfone agora e o limite para contar como fala |
+| `gravei 3.2s pico 900 ruido 80` | o que foi gravado |
+| `/stt 200 em 1.8s` | o gateway transcreveu |
+| `ouvi: ...` | o texto que ele entendeu |
+| `digo: ...` | a frase que veio do modelo |
+| `voz: 22050 Hz, 1 canal` | começou a tocar |
+
+Ao conectar, a caixinha toca **duas notas**: provam o alto-falante sem depender
+da rede.
+
+Pela USB: `python -m serial.tools.miniterm COM5 115200` (sai com `Ctrl+]`).
 
 ## O dia em que ela chegar
 
@@ -74,15 +112,11 @@ está o problema.
    ele passa a pensar.
 5. Ele responde em voz alta.
 
-O log sai pela própria USB (`python -m serial.tools.miniterm COMx 115200`) e
-mostra o que foi ouvido (`ouvi: ...`) e o status de cada pedido.
-
 ## O que é palpite até a placa chegar
 
 - **Ganho do microfone e limiar de fala** (`som.c`): os números de partida são
   os do exemplo oficial. Dentro da caixa impressa o microfone pode precisar de
   mais ganho.
-- **Volume** (`som.c`): 75 de 100.
 - **Brilho** (`rosto.c`): 90% conversando, 35% em repouso, e o rosto anda alguns
   pixels a cada minuto para a tela AMOLED não marcar.
 
