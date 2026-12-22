@@ -39,6 +39,10 @@ static lv_obj_t *s_normal[2], *s_feliz[2][3], *s_fechado[2];
 static lv_obj_t *s_bochecha[2], *s_sorriso[3], *s_boca_o, *s_boca_aberta, *s_ponto[3];
 static int s_n_corpo;
 
+static lv_obj_t *s_barra[10];
+static volatile int s_volume_visto;
+static volatile uint32_t s_pedido_volume;
+
 #define DEBUG_LINHAS 3
 #define DEBUG_COLUNAS 40
 static lv_obj_t *s_debug;
@@ -158,6 +162,13 @@ static void montar(void)
     lv_obj_set_style_text_align(s_debug, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(s_debug, "");
     lv_obj_align(s_debug, LV_ALIGN_BOTTOM_MID, 0, -8);
+
+    for (int i = 0; i < 10; i++) {
+        s_barra[i] = ret(tela, 0, 0, 1, 1, COR_CORPO);
+        lv_obj_set_size(s_barra[i], 28, 34);
+        lv_obj_set_pos(s_barra[i], 60 + i * 36, 420);
+        ver(s_barra[i], false);
+    }
 }
 
 typedef enum { OLHO_NORMAL, OLHO_FELIZ, OLHO_FECHADO } olho_t;
@@ -262,6 +273,15 @@ static void quadro(lv_timer_t *timer)
     int subida = s_debug_ligado ? 38 : 0;
     lv_obj_set_pos(s_bicho, passeio_x, passeio_y + respiro - subida);
 
+    static uint32_t visto_volume, volume_ate;
+    if (s_pedido_volume != visto_volume) { visto_volume = s_pedido_volume; volume_ate = t + 18; s_parado_desde = t; }
+    bool barra = t < volume_ate;
+    for (int i = 0; i < 10; i++) {
+        ver(s_barra[i], barra);
+        cor(s_barra[i], i < s_volume_visto / 10 ? COR_CORPO : 0x1c2a38);
+    }
+    ver(s_debug, s_debug_ligado && !barra);
+
     brilho(t - s_parado_desde > REPOUSO_APOS ? BRILHO_REPOUSO : BRILHO_ATIVO);
 }
 
@@ -353,6 +373,11 @@ void rosto_debug_alternar(void)
     bsp_display_lock(0);
     s_debug_ligado = !s_debug_ligado;
     if (s_debug_ligado) lv_label_set_text_fmt(s_debug, "%s\n%s\n%s", s_linhas[0], s_linhas[1], s_linhas[2]);
-    lv_obj_set_hidden(s_debug, !s_debug_ligado);
     bsp_display_unlock();
+}
+
+void rosto_volume(int volume)
+{
+    s_volume_visto = volume;
+    s_pedido_volume++;
 }

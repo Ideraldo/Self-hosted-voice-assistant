@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ajustes.h"
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev.h"
 #include "esp_log.h"
@@ -12,7 +13,8 @@
 // Volume e ganho de partida: os mesmos numeros do exemplo oficial da Waveshare
 // para esta placa (bsp_extra), com o volume um pouco acima. Sao para ajustar
 // com a placa na mesa.
-#define VOLUME 75
+#define VOLUME_DE_FABRICA 80
+static volatile int s_volume = VOLUME_DE_FABRICA;
 #define GANHO_DO_MICROFONE 24.0f
 
 #define DESCARTE_MS 200       // o toque na tela faz barulho no microfone
@@ -32,7 +34,7 @@ static bool abrir(int taxa)
         rosto_depurar("audio nao abriu a %d Hz", taxa);
         return false;
     }
-    esp_codec_dev_set_out_vol(s_falante, VOLUME);
+    esp_codec_dev_set_out_vol(s_falante, s_volume);
     esp_codec_dev_set_in_gain(s_microfone, GANHO_DO_MICROFONE);
     return true;
 }
@@ -42,6 +44,7 @@ void som_iniciar(void)
     s_falante = bsp_audio_codec_speaker_init();
     s_microfone = bsp_audio_codec_microphone_init();
     assert(s_falante && s_microfone);
+    s_volume = ajustes_ler_volume(VOLUME_DE_FABRICA);
     abrir(SOM_TAXA_DE_GRAVACAO);
 }
 
@@ -148,4 +151,13 @@ void som_bipe(void)
         som_tocar(nota, n);
     }
     som_tocar_fim();
+}
+
+int som_volume_mudar(int passo)
+{
+    int v = s_volume + passo;
+    s_volume = v < 10 ? 10 : v > 100 ? 100 : v;
+    esp_codec_dev_set_out_vol(s_falante, s_volume);  // vale ja, no meio de uma fala
+    ajustes_gravar_volume(s_volume);
+    return s_volume;
 }

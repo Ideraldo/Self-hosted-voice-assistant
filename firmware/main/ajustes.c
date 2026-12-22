@@ -54,3 +54,23 @@ void ajustes_apagar(void)
     nvs_commit(h);
     nvs_close(h);
 }
+
+int ajustes_ler_volume(int padrao)
+{
+    nvs_handle_t h;
+    int32_t v = padrao;
+    if (nvs_open(ESPACO, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_i32(h, "volume", &v);
+        nvs_close(h);
+    }
+    return v;
+}
+
+void ajustes_gravar_volume(int volume)
+{
+    nvs_handle_t h;
+    if (nvs_open(ESPACO, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_i32(h, "volume", volume);
+    nvs_commit(h);
+    nvs_close(h);
+}

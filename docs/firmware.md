@@ -54,10 +54,15 @@ Os três valores ficam na memória da placa, não no binário: o binário é pú
 
 | gesto | quando | o que faz |
 |---|---|---|
-| toque na tela (ou **BOOT**) | parado | começa a ouvir |
+| toque na tela | parado | começa a ouvir |
 | toque | ouvindo | manda o que já foi dito, sem esperar o silêncio |
 | toque | falando | interrompe a resposta |
-| **KEY** | ligado | mostra ou esconde o debug |
+| botão **+** (KEY) | ligado | aumenta o volume, com barra na tela e bipe |
+| botão **−** (BOOT) | ligado | diminui o volume |
+| segurar **+** por 1 s | ligado | mostra ou esconde o debug |
+| segurar **+** | ao ligar | refaz a configuração |
+
+O volume fica guardado. O botão do meio (PWR) é da placa: ainda não tem função aqui.
 
 O rosto diz o estado sem texto: antena acesa e ondas é ouvindo, reticências na
 boca é pensando, boca mexendo é falando, cinza de olhos fechados é sem conexão.
@@ -65,7 +70,7 @@ boca é pensando, boca mexendo é falando, cinza de olhos fechados é sem conex�
 ## Modo debug
 
 Vem ligado por enquanto. Três linhas embaixo do rosto contam cada passo do
-turno, e o mesmo texto sai pela USB. **KEY** esconde e mostra.
+turno, e o mesmo texto sai pela USB. Segurar **+** esconde e mostra.
 
 | linha | o que diz |
 |---|---|
@@ -101,7 +106,6 @@ está o problema.
 - **Ganho do microfone e limiar de fala** (`som.c`): os números de partida são
   os do exemplo oficial. Dentro da caixa impressa o microfone pode precisar de
   mais ganho.
-- **Volume** (`som.c`): 75 de 100.
 - **Brilho** (`rosto.c`): 90% conversando, 35% em repouso, e o rosto anda alguns
   pixels a cada minuto para a tela AMOLED não marcar.
 

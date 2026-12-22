@@ -11,7 +11,7 @@
 #define GRAVACAO_MAXIMA_S 20
 #define RESPOSTA_MAXIMA_MS 45000  // sem noticia do gateway por isto: desiste do turno
 
-typedef enum { EV_TOQUE, EV_NUVEM } origem_t;
+typedef enum { EV_TOQUE, EV_NUVEM, EV_BIPE } origem_t;
 typedef struct {
     origem_t origem;
     nuvem_evento_t nuvem;
@@ -34,6 +34,15 @@ void assistente_toque(void)
         s_parar_fala = true;       // "ja entendi, pode parar"
     } else if (s_fila) {
         evento_t e = {.origem = EV_TOQUE};
+        xQueueSend(s_fila, &e, 0);
+    }
+}
+
+void assistente_volume(int passo)
+{
+    rosto_volume(som_volume_mudar(passo));
+    if (!s_gravando && !s_falando && s_fila) {
+        evento_t e = {.origem = EV_BIPE};  // quem toca e a tarefa principal
         xQueueSend(s_fila, &e, 0);
     }
 }
@@ -103,6 +112,11 @@ void assistente_rodar(const ajustes_t *ajustes)
         if (e.origem == EV_TOQUE) {
             if (!no_ar) rosto_confuso();
             else if (!em_turno) { em_turno = ouvir(); calado = falou = false; }
+            continue;
+        }
+
+        if (e.origem == EV_BIPE) {
+            if (!em_turno) som_bipe();
             continue;
         }
 

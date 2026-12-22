@@ -23,3 +23,4 @@ void rosto_aviso(const char *formato, ...) __attribute__((format(printf, 1, 2)))
 void rosto_depurar(const char *formato, ...) __attribute__((format(printf, 1, 2)));
 void rosto_depurar_vivo(const char *formato, ...) __attribute__((format(printf, 1, 2)));
 void rosto_debug_alternar(void);
+void rosto_volume(int volume);  // barra de volume por um instante

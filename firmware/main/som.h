@@ -24,3 +24,4 @@ bool som_tocar_inicio(int taxa, int canais);
 void som_tocar(const int16_t *pcm, size_t amostras);  // intercalado, se estereo
 void som_tocar_fim(void);
 void som_bipe(void);
+int som_volume_mudar(int passo);  // devolve o volume novo, de 10 a 100
