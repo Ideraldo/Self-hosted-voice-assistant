@@ -153,6 +153,7 @@ static bool tem_o_nome(const char *texto)
 static bool ouvir(bool pelo_nome)
 {
     rosto_estado(ROSTO_OUVINDO);
+    voz_aquecer();
     size_t amostras = pelo_nome ? s_antes : 0;
     s_parar_gravacao = false;
     s_gravando = true;

@@ -1,12 +1,18 @@
 #include "nuvem.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "adpcm.h"
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_websocket_client.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "rosto.h"
 #include "som.h"
 
@@ -15,6 +21,7 @@ static nuvem_ao_evento_t s_ao_evento;
 static esp_websocket_client_handle_t s_ws;
 static bool s_aceito;
 static char s_mensagem[4096];
+static SemaphoreHandle_t s_vez;   // um pedido HTTP por vez
 
 // ---------- a conversa: /ws ----------
 
@@ -121,6 +128,8 @@ void nuvem_iniciar(const ajustes_t *ajustes, nuvem_ao_evento_t ao_evento)
 {
     s_ajustes = *ajustes;
     s_ao_evento = ao_evento;
+    s_vez = xSemaphoreCreateMutex();
+    assert(s_vez);
 
     static char uri[160];
     snprintf(uri, sizeof(uri), "wss://%s/ws", s_ajustes.host);
@@ -161,29 +170,35 @@ bool nuvem_enviar_frase(const char *texto)
 
 // ---------- pedidos HTTP: /stt e /tts ----------
 
-static esp_http_client_handle_t pedido(const char *caminho, const char *tipo, int timeout_ms)
+// Uma conexao so, que fica aberta entre um pedido e outro. Abrir uma por frase
+// custava um aperto de mao de TLS por frase (medido em 22/12/2026: dois a cinco
+// segundos entre a resposta pronta e a voz pedida).
+static esp_http_client_handle_t s_http;
+static int64_t s_ultimo_uso;
+static atomic_int s_falhas, s_cortadas, s_refeitos;
+
+#define PARADA_MS 3000          // sem nenhum byte por isto: refaz o pedido
+#define TENTATIVAS 4
+
+void nuvem_anotar_voz(int falhas, bool cortada)
 {
-    char url[160];
-    snprintf(url, sizeof(url), "https://%s%s", s_ajustes.host, caminho);
-    esp_http_client_config_t cfg = {
-        .url = url,
-        .method = HTTP_METHOD_POST,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = timeout_ms,
-        .buffer_size = 4096,
-    };
-    esp_http_client_handle_t c = esp_http_client_init(&cfg);
-    if (!c) return NULL;
-    esp_http_client_set_header(c, "X-Device-Token", s_ajustes.token);
-    esp_http_client_set_header(c, "Content-Type", tipo);
-    return c;
+    atomic_fetch_add(&s_falhas, falhas);
+    if (cortada) atomic_fetch_add(&s_cortadas, 1);
 }
 
-static bool escrever(esp_http_client_handle_t c, const void *dados, int tamanho)
+static void desligar(void)
+{
+    if (!s_http) return;
+    esp_http_client_close(s_http);
+    // O corpo que chegou junto do cabecalho e nao foi lido sairia na proxima resposta.
+    esp_http_client_clear_response_buffer(s_http);
+}
+
+static bool escrever(const void *dados, size_t tamanho)
 {
     const char *p = dados;
     while (tamanho > 0) {
-        int n = esp_http_client_write(c, p, tamanho);
+        int n = esp_http_client_write(s_http, p, tamanho > 8192 ? 8192 : tamanho);
         if (n <= 0) return false;
         p += n;
         tamanho -= n;
@@ -191,46 +206,91 @@ static bool escrever(esp_http_client_handle_t c, const void *dados, int tamanho)
     return true;
 }
 
-static void u32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
-static void u16(uint8_t *p, uint16_t v) { p[0] = v; p[1] = v >> 8; }
+// Manda o pedido e espera o cabecalho. Devolve o tamanho do corpo, 0 se o
+// servidor nao disser, ou -1. Quem chama tem a vez, e le o corpo ate o fim.
+static int pedir(const char *caminho, const char *tipo, const void *corpo, size_t tamanho,
+                 int espera_ms, int *status)
+{
+    char url[160], estado[96];
+    snprintf(url, sizeof(url), "https://%s%s", s_ajustes.host, caminho);
+    if (!s_http) {
+        esp_http_client_config_t cfg = {
+            .url = url,
+            .crt_bundle_attach = esp_crt_bundle_attach,
+            .buffer_size = 4096,
+            .keep_alive_enable = true,
+        };
+        s_http = esp_http_client_init(&cfg);
+        if (!s_http) return -1;
+        esp_http_client_set_header(s_http, "X-Device-Token", s_ajustes.token);
+    }
+    int sinal = 0;
+    esp_wifi_sta_get_rssi(&sinal);
+    snprintf(estado, sizeof(estado), "wifi=%ddBm ram=%uk falhas=%d cortadas=%d refeitos=%d", sinal,
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) / 1024),
+             atomic_load(&s_falhas), atomic_load(&s_cortadas), atomic_load(&s_refeitos));
+    esp_http_client_set_url(s_http, url);
+    esp_http_client_set_method(s_http, tamanho ? HTTP_METHOD_POST : HTTP_METHOD_GET);
+    esp_http_client_set_header(s_http, "X-Caixinha", estado);
+    if (tamanho) esp_http_client_set_header(s_http, "Content-Type", tipo);
+    esp_http_client_set_timeout_ms(s_http, espera_ms);
+
+    // A conexao guardada pode ter morrido calada: a segunda vez abre outra.
+    for (int vez = 0; vez < 2; vez++) {
+        esp_err_t e = esp_http_client_open(s_http, tamanho);
+        int64_t total = e == ESP_OK && escrever(corpo, tamanho) ? esp_http_client_fetch_headers(s_http) : -1;
+        if (total >= 0) {
+            s_ultimo_uso = esp_timer_get_time();
+            *status = esp_http_client_get_status_code(s_http);
+            return (int)total;
+        }
+        desligar();
+        atomic_fetch_add(&s_refeitos, 1);
+        if (vez) rosto_depurar("%s: %s", caminho, e == ESP_OK ? "sem resposta" : esp_err_to_name(e));
+    }
+    return -1;
+}
+
+static int ler(char *destino, int cabe)
+{
+    int total = 0, n;
+    while (total < cabe && (n = esp_http_client_read(s_http, destino + total, cabe - total)) > 0) total += n;
+    // Sobrou corpo no fio: a proxima resposta sairia misturada com ele.
+    if (!esp_http_client_is_complete_data_received(s_http)) desligar();
+    return total;
+}
+
+void nuvem_aquecer(void)
+{
+    if (s_ultimo_uso && esp_timer_get_time() - s_ultimo_uso < 20 * 1000000LL) return;
+    xSemaphoreTake(s_vez, portMAX_DELAY);
+    char resto[768];
+    int status;
+    if (pedir("/health", NULL, NULL, 0, 5000, &status) >= 0) ler(resto, sizeof(resto));
+    xSemaphoreGive(s_vez);
+}
 
 char *nuvem_transcrever(const int16_t *pcm, size_t amostras)
 {
-    // WAV cru: 44 bytes de cabecalho e o PCM. Nao ha compressao na placa, e
-    // 10 s de fala sao 320 KB, que o Wi-Fi leva em menos de um segundo.
-    uint32_t bytes = amostras * sizeof(int16_t);
-    uint8_t cab[44];
-    memcpy(cab, "RIFF", 4); u32(cab + 4, 36 + bytes); memcpy(cab + 8, "WAVEfmt ", 8);
-    u32(cab + 16, 16); u16(cab + 20, 1); u16(cab + 22, 1);
-    u32(cab + 24, SOM_TAXA_DE_GRAVACAO); u32(cab + 28, SOM_TAXA_DE_GRAVACAO * 2);
-    u16(cab + 32, 2); u16(cab + 34, 16); memcpy(cab + 36, "data", 4); u32(cab + 40, bytes);
-
-    esp_http_client_handle_t c = pedido("/stt", "audio/wav", 30000);
-    if (!c) return NULL;
-
-    char *texto = NULL;
-    char corpo[1024] = {0};
     int64_t inicio = esp_timer_get_time();
-    esp_err_t aberto = esp_http_client_open(c, sizeof(cab) + bytes);
-    if (aberto != ESP_OK) { rosto_depurar("/stt: %s", esp_err_to_name(aberto)); goto fim; }
-    if (!escrever(c, cab, sizeof(cab)) || !escrever(c, pcm, bytes)) { rosto_depurar("/stt: envio cortado"); goto fim; }
-    if (esp_http_client_fetch_headers(c) < 0) { rosto_depurar("/stt: sem resposta"); goto fim; }
-    int status = esp_http_client_get_status_code(c);
-    int total = 0, n;
-    while (total < (int)sizeof(corpo) - 1
-           && (n = esp_http_client_read(c, corpo + total, sizeof(corpo) - 1 - total)) > 0) {
-        total += n;
-    }
+    // Comprimido: 10 s de fala sao 80 KB em vez de 320.
+    uint8_t *wav = heap_caps_malloc(adpcm_tamanho(amostras), MALLOC_CAP_SPIRAM);
+    if (!wav) { rosto_depurar("/stt: sem memoria"); return NULL; }
+    size_t bytes = adpcm_wav(pcm, amostras, SOM_TAXA_DE_GRAVACAO, wav);
+
+    char *texto = NULL, corpo[1024] = {0};
+    int status = 0;
+    xSemaphoreTake(s_vez, portMAX_DELAY);
+    if (pedir("/stt", "audio/wav", wav, bytes, 20000, &status) >= 0) ler(corpo, sizeof(corpo) - 1);
+    xSemaphoreGive(s_vez);
+    heap_caps_free(wav);
+
     rosto_depurar("/stt %d em %.1fs", status, (esp_timer_get_time() - inicio) / 1e6);
-    if (status != 200) goto fim;
+    if (status != 200) return NULL;
     cJSON *j = cJSON_Parse(corpo);
     const char *t = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "text")) : NULL;
     if (t) texto = strdup(t);
     cJSON_Delete(j);
-
-fim:
-    esp_http_client_close(c);
-    esp_http_client_cleanup(c);
     return texto;
 }
 
@@ -238,28 +298,42 @@ void nuvem_baixar_voz(const char *texto, nuvem_receber_t receber, void *contexto
 {
     cJSON *j = cJSON_CreateObject();
     cJSON_AddStringToObject(j, "text", texto);
+    cJSON_AddStringToObject(j, "formato", "adpcm");
     char *corpo = cJSON_PrintUnformatted(j);
     cJSON_Delete(j);
-    if (!corpo) return;
-
-    esp_http_client_handle_t c = pedido("/tts", "application/json", 20000);
     char *buf = malloc(4096);
-    if (!c || !buf) goto fim;
+    if (!corpo || !buf) goto fim;
 
-    int tam = strlen(corpo);
-    esp_err_t aberto = esp_http_client_open(c, tam);
-    if (aberto != ESP_OK) { rosto_depurar("/tts: %s", esp_err_to_name(aberto)); goto fim; }
-    int64_t total = escrever(c, corpo, tam) ? esp_http_client_fetch_headers(c) : -1;
-    if (total < 0) { rosto_depurar("/tts: sem resposta"); goto fim; }
-    int status = esp_http_client_get_status_code(c);
-    if (status != 200) { rosto_depurar("/tts %d", status); goto fim; }
+    xSemaphoreTake(s_vez, portMAX_DELAY);
+    int ja = 0;                 // quanto quem toca ja recebeu
+    for (int vez = 0; vez < TENTATIVAS; vez++) {
+        int status = 0;
+        int total = pedir("/tts", "application/json", corpo, strlen(corpo), 12000, &status);
+        if (total < 0) continue;
+        if (status != 200) { rosto_depurar("/tts %d", status); desligar(); break; }
 
-    int n;
-    while ((n = esp_http_client_read(c, buf, 4096)) > 0 && receber(contexto, buf, n, (int)total)) {}
-    if (n < 0) rosto_depurar("/tts: cortado no meio");
+        // O gateway guarda a frase pronta: pedir de novo e barato, e o que ja
+        // chegou e pulado.
+        esp_http_client_set_timeout_ms(s_http, PARADA_MS);
+        int lido = 0, n;
+        bool quer = true;
+        while (quer && (n = esp_http_client_read(s_http, buf, 4096)) > 0) {
+            int pular = ja > lido ? (ja - lido < n ? ja - lido : n) : 0;
+            lido += n;
+            if (n > pular) {
+                quer = receber(contexto, buf + pular, n - pular, total);
+                ja = lido;
+            }
+        }
+        if (!quer) { desligar(); break; }
+        if (esp_http_client_is_complete_data_received(s_http)) break;
+        desligar();
+        atomic_fetch_add(&s_refeitos, 1);
+        rosto_depurar("/tts: parou em %d de %d, refazendo", lido, total);
+    }
+    xSemaphoreGive(s_vez);
 
 fim:
-    if (c) { esp_http_client_close(c); esp_http_client_cleanup(c); }
     free(buf);
     free(corpo);
 }

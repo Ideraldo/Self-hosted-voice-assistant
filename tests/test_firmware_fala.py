@@ -59,7 +59,7 @@ def test_para_logo_depois_da_fala_em_qualquer_ambiente(lib, fundo, voz):
     s = random.Random(1)
     v, ms = rodar(lib, ruido(fundo, 600, s) + fala(voz, fundo, 2500, s) + ruido(fundo, 6000, s))
     assert v == TERMINOU
-    assert 3100 + 1300 < ms < 3100 + 2300
+    assert 3100 + 800 < ms < 3100 + 1800
 
 
 @pytest.mark.parametrize("fundo", [20, 700, 3000])

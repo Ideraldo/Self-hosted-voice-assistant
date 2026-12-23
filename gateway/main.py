@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from pathlib import Path
@@ -26,7 +27,7 @@ from gateway.llm.fallback import FallbackProvider  # noqa: E402
 from gateway.llm.ollama import OllamaProvider  # noqa: E402
 from gateway.llm.openai_compat import OpenAICompatProvider  # noqa: E402
 from gateway.stt.ouvido import AUDIO_MAX, OuvidoDoServidor, OuvidoIndisponivel  # noqa: E402
-from gateway.tts.voz import VozDoServidor, VozIndisponivel  # noqa: E402
+from gateway.tts.voz import VozDoServidor, VozIndisponivel, comprimir  # noqa: E402
 from gateway.tools import (  # noqa: E402
     Brave,
     DuckDuckGo,
@@ -303,10 +304,19 @@ async def ouvir(request: Request, x_device_token: str = Header(default="")) -> d
 
 class Fala(BaseModel):
     text: str
+    formato: str = "wav"  # "adpcm" e o que a caixinha pede
+
+
+def _anotar_caixinha(estado: str) -> None:
+    """Sinal do Wi-Fi, memoria e falhas, que a caixinha conta em cada pedido."""
+    if estado:
+        logging.info("caixinha: %s", "".join(c for c in estado[:120] if c.isprintable()))
 
 
 @app.post("/tts", include_in_schema=False)
-async def falar(fala: Fala, x_device_token: str = Header(default="")) -> Response:
+async def falar(
+    fala: Fala, x_device_token: str = Header(default=""), x_caixinha: str = Header(default="")
+) -> Response:
     """Uma frase em WAV, para o cliente web tocar.
 
     O token vai no cabecalho, e nao na URL: URL acaba em log de proxy e em
@@ -314,10 +324,13 @@ async def falar(fala: Fala, x_device_token: str = Header(default="")) -> Respons
     pode conversar pode ouvir a resposta.
     """
     _exigir_token(x_device_token)
+    _anotar_caixinha(x_caixinha)
     if voz is None:
         raise HTTPException(status_code=503, detail="voz do servidor desligada")
     try:
         audio = await voz.wav(fala.text)
+        if fala.formato == "adpcm":
+            audio = await asyncio.to_thread(comprimir, audio)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except VozIndisponivel as exc:

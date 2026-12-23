@@ -39,6 +39,8 @@ CONFIG_LV_FONT_MONTSERRAT_28=y
 # com o servidor longe, isso e menos que os 44 KB/s que a voz gasta tocando.
 CONFIG_LWIP_TCP_WND_DEFAULT=32768
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=32
+# Pacote perdido no Wi-Fi: reenvia so ele, em vez de esperar o relogio do TCP.
+CONFIG_LWIP_TCP_SACK_OUT=y
 
 # Uma tarefa presa num laco reinicia o aparelho em vez de deixa-lo congelado.
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=15

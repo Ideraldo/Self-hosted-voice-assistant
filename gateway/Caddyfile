@@ -7,6 +7,19 @@
 #
 # Mudou este arquivo? O proxy so o le ao subir: `restart proxy` depois do pull.
 
+# O token da caixinha nao vai para o log: quando um download caia no meio, o
+# aviso do proxy levava os cabecalhos do pedido inteiros.
+{
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>headers>X-Device-Token delete
+			}
+		}
+	}
+}
+
 {$GATEWAY_DOMAIN} {
 	@gateway path /ws /health /app /stt /tts
 	handle @gateway {

@@ -157,3 +157,15 @@ def test_tts_texto_vazio_e_400(cliente):
 def test_a_pagina_pede_a_voz_ao_gateway_com_o_token_no_cabecalho():
     pagina = (main.WEB / "index.html").read_text(encoding="utf-8")
     assert 'fetch("/tts"' in pagina and '"X-Device-Token": token' in pagina
+
+
+def test_tts_a_caixinha_recebe_comprimido_e_o_estado_dela_vai_para_o_log(cliente, monkeypatch, caplog):
+    monkeypatch.setattr(main, "comprimir", lambda wav: b"menor:" + wav[:4])
+    with caplog.at_level("INFO"):
+        r = cliente.post(
+            "/tts",
+            json={"text": "Oi.", "formato": "adpcm"},
+            headers={**TOKEN, "X-Caixinha": "wifi=-71dBm falhas=2"},
+        )
+    assert r.content == b"menor:RIFF"
+    assert "caixinha: wifi=-71dBm falhas=2" in caplog.text

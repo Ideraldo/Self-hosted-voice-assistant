@@ -197,3 +197,21 @@ Se mesmo assim a tela parar por 10 s, o aparelho reinicia sozinho.
 A voz picotava por outro motivo: tocava direto da rede, com 65 ms de folga. Agora
 cada frase é baixada inteira enquanto a anterior toca, e só começa com 400 ms
 guardados (`voz.c`).
+
+## A voz que gaguejava e cortava (22/12/2026, a segunda vez)
+
+O log do proxy mostrou o motivo: 15 downloads de voz interrompidos no meio num dia,
+alguns parados por mais de 10 s. O servidor estava ocioso; o problema era o caminho
+até a placa. O que mudou:
+
+- **Som comprimido** (`adpcm.c`): 11 KB/s em vez de 44, nos dois sentidos.
+- **Uma conexão só, que fica aberta** (`nuvem.c`). Antes cada frase abria a sua, com
+  um aperto de mão de TLS. Ela é aberta enquanto a pessoa ainda está falando.
+- **Retomada:** 3 s sem nenhum byte e o pedido é refeito, continuando de onde parou.
+- **Começa conforme o Wi-Fi:** com rede boa, na hora; com rede ruim, espera juntar o
+  bastante para não parar no meio (`da_para_tocar`, em `voz.c`).
+- **1,1 s de silêncio** encerra a sua fala, em vez de 1,6.
+
+A placa conta o estado dela em cada pedido, e o gateway anota:
+`caixinha: wifi=-61dBm ram=70k falhas=0 cortadas=0 refeitos=1`. Sinal abaixo de
+-75 dBm é Wi-Fi fraco: aproxime o roteador antes de procurar defeito no código.

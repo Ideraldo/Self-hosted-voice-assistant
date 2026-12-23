@@ -30,7 +30,7 @@ jobs:
           cache-dependency-path: requirements-gateway.txt
       # So o que os testes importam. O requirements.txt inteiro traria torch e
       # a bancada -- varios GB para testes que nao tocam em modelo nenhum.
-      - run: pip install -r requirements-gateway.txt pytest pytest-asyncio numpy
+      - run: pip install -r requirements-gateway.txt pytest pytest-asyncio numpy av
       - run: python -m pytest -q
 
   container:

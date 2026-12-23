@@ -4,7 +4,7 @@
 #include <stdbool.h>
 
 #define FALA_BLOCO_MS 20
-#define FALA_SILENCIO_MS 1600   // silencio depois da fala = terminou
+#define FALA_SILENCIO_MS 1100   // silencio depois da fala = terminou
 #define FALA_NINGUEM_MS 7000    // ninguem falou nada
 #define FALA_JANELA 100         // 2 s de blocos
 

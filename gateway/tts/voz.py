@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import time
 import wave
 from collections import OrderedDict
 from pathlib import Path
@@ -34,6 +35,33 @@ CACHE_MAX = 64
 #: Teto do texto de uma frase. A sessão já manda uma frase por vez; isto existe
 #: para um pedido malicioso não ocupar o único núcleo da VPS por um minuto.
 TEXTO_MAX = 600
+
+
+def comprimir(wav: bytes) -> bytes:
+    """O mesmo WAV em IMA ADPCM: um quarto do tamanho, para o Wi-Fi da caixinha.
+
+    Em blocos de 512 bytes que se abrem sozinhos (firmware/main/adpcm.c): a
+    placa toca enquanto baixa, sem biblioteca nenhuma.
+    """
+    import av
+
+    saida = io.BytesIO()
+    with av.open(io.BytesIO(wav)) as origem, av.open(saida, "w", format="wav") as destino:
+        entrada = origem.streams.audio[0]
+        taxa = entrada.codec_context.sample_rate
+        fluxo = destino.add_stream(
+            "adpcm_ima_wav", rate=taxa, layout="mono", options={"block_size": "512"}
+        )
+        conversor = av.AudioResampler(
+            format=fluxo.codec_context.format, layout="mono", rate=taxa
+        )
+        for quadro in origem.decode(entrada):
+            for pronto in conversor.resample(quadro):
+                destino.mux(fluxo.encode(pronto))
+        for pronto in conversor.resample(None):
+            destino.mux(fluxo.encode(pronto))
+        destino.mux(fluxo.encode(None))
+    return saida.getvalue()
 
 
 class VozIndisponivel(RuntimeError):
@@ -99,12 +127,17 @@ class VozDoServidor:
             self._cache.move_to_end(texto)
             return self._cache[texto]
         async with self._fila:
+            # Quem refez o pedido esperou aqui enquanto o primeiro sintetizava.
+            if texto in self._cache:
+                return self._cache[texto]
+            inicio = time.perf_counter()
             try:
                 audio = await asyncio.to_thread(self._sintetizar, texto)
             except VozIndisponivel as exc:
                 self._erro = str(exc)
                 log.warning("voz do servidor desligada: %s", exc)
                 raise
+        log.info("voz: %d letras em %.2fs", len(texto), time.perf_counter() - inicio)
         self._cache[texto] = audio
         while len(self._cache) > CACHE_MAX:
             self._cache.popitem(last=False)
