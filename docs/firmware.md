@@ -141,13 +141,6 @@ está o problema.
 - **Brilho** (`rosto.c`): 90% conversando, 35% em repouso, e o rosto anda alguns
   pixels a cada minuto para a tela AMOLED não marcar.
 
-## O que ainda não tem
-
-- **Timer e alarme.** A placa se apresenta com `local_tools: false`, então o
-  gateway não oferece essas ferramentas. A placa tem relógio próprio (RTC), que
-  é onde o alarme deve morar para não depender da internet.
-- **Atualização pelo Wi-Fi.** Hoje é pelo cabo.
-
 ## Atender pelo nome
 
 Diga "Ideraldinho" e fale o pedido, junto ou depois de uma pausa. As três
@@ -172,6 +165,31 @@ python -m lab.wakeword.caixinha.medir --ruidos ESC-50\audio
 
 O treino usa o próprio `chamado.c` para transformar som em faixas, então o que se
 mede no PC é o que roda na placa.
+
+## Timer, alarme e lembrete
+
+"Timer de dez minutos", "me acorda às sete e meia de segunda a sexta", "me lembra de
+tomar o remédio às oito", "o que tá marcado?", "cancela o das sete". Um toque na tela
+faz parar.
+
+A internet entra para entender o pedido e para falar o lembrete. Quem guarda, conta o
+tempo e toca é a placa (`agenda.c`, `tarefas.c`): marcado, o alarme toca sem internet e
+sobrevive a um reinício. Depois de ficar sem energia nenhuma ela precisa de internet
+uma vez, para acertar o relógio. O alarme toca alto mesmo com o volume baixo, e vai
+subindo por 30 s.
+
+## Atualizar pelo Wi-Fi
+
+"Ideraldinho, se atualiza." Ele baixa o binário da release `caixinha`, que o CI publica
+a cada mudança na `main`, confere e reinicia. Se a versão nova não falar com o gateway
+em cinco minutos, ou reiniciar antes disso, a anterior volta sozinha.
+
+Quem instalou antes de 22/12/2026 precisa do cabo mais uma vez: a memória passou a ter
+dois lugares para o programa. O Wi-Fi e o token ficam onde estavam.
+
+```powershell
+python -m esptool --chip esp32s3 write-flash 0x0 bootloader.bin 0x8000 partition-table.bin 0x10000 ideraldinho.bin 0x810000 ota_data_initial.bin
+```
 
 ## O rosto no PC
 

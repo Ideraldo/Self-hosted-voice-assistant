@@ -1,4 +1,8 @@
 # Name,   Type, SubType, Offset,  Size
 nvs,      data, nvs,     0x9000,  0x6000,
 phy_init, data, phy,     0xf000,  0x1000,
-factory,  app,  factory, ,        8M,
+# Dois lugares para o programa: a atualizacao por Wi-Fi grava no que esta parado e
+# so troca no fim. A NVS nao mudou de lugar: o Wi-Fi e o token sobrevivem.
+ota_0,    app,  ota_0,   0x10000, 4M,
+ota_1,    app,  ota_1,   ,        4M,
+otadata,  data, ota,     ,        0x2000,

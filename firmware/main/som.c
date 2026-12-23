@@ -196,6 +196,42 @@ void som_bipe(void)
     som_tocar_fim();
 }
 
+#define VOLUME_DO_ALARME 75
+
+static void nota(float hz, int ms, float volume)
+{
+    static int16_t pcm[SOM_TAXA_DE_GRAVACAO / 50];
+    const int por = sizeof(pcm) / sizeof(pcm[0]), total = SOM_TAXA_DE_GRAVACAO / 1000 * ms;
+    for (int i = 0; i < total; i += por) {
+        for (int k = 0; k < por; k++) {
+            float t = (float)(i + k) / SOM_TAXA_DE_GRAVACAO, cai = 1.0f - (float)(i + k) / total;
+            // A oitava por cima atravessa um quarto melhor que o tom puro.
+            pcm[k] = (int16_t)(volume * cai * (0.7f * sinf(6.2831853f * hz * t) + 0.3f * sinf(12.566371f * hz * t)));
+        }
+        som_tocar(pcm, por);
+    }
+}
+
+void som_alarme(float forca, volatile bool *parar)
+{
+    static const float MELODIA[] = {784, 988, 1175, 988, 1175, 1568};
+    if (!som_tocar_inicio(SOM_TAXA_DE_GRAVACAO, 1)) return;
+    if (s_volume < VOLUME_DO_ALARME) esp_codec_dev_set_out_vol(s_falante, VOLUME_DO_ALARME);
+    for (size_t i = 0; i < sizeof(MELODIA) / sizeof(MELODIA[0]) && !*parar; i++) nota(MELODIA[i], 240, 4000 + 14000 * forca);
+    som_tocar_fim();
+    esp_codec_dev_set_out_vol(s_falante, s_volume);
+}
+
+void som_aviso(void)
+{
+    if (!som_tocar_inicio(SOM_TAXA_DE_GRAVACAO, 1)) return;
+    if (s_volume < VOLUME_DO_ALARME) esp_codec_dev_set_out_vol(s_falante, VOLUME_DO_ALARME);
+    nota(880, 200, 10000);
+    nota(1319, 450, 10000);
+    som_tocar_fim();
+    esp_codec_dev_set_out_vol(s_falante, s_volume);
+}
+
 int som_volume_mudar(int passo)
 {
     int v = s_volume + passo;

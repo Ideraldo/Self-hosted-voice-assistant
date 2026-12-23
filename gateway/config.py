@@ -132,6 +132,11 @@ class GatewayConfig:
     # CLIENT_ID so para servidor sem registro dinamico; SCOPE so se ele exigir.
     financas_mcp_url: str = os.getenv("FINANCAS_MCP_URL", "")
     financas_token_path: str = os.getenv("FINANCAS_TOKEN_PATH", "gateway/data/financas_token.json")
+    # Lancar gasto por voz: o metodo de pagamento quando ninguem diz (vazio =
+    # pergunta), e o valor acima do qual um "sim" nao basta. 0 desliga o
+    # lancamento e deixa so as perguntas.
+    financas_metodo_padrao: str = os.getenv("FINANCAS_METODO_PADRAO", "")
+    financas_limite: float = float(os.getenv("FINANCAS_LIMITE", "500") or 0)
     financas_client_id: str = os.getenv("FINANCAS_CLIENT_ID", "")
     financas_scope: str = os.getenv("FINANCAS_SCOPE", "")
     financas_redirect_uri: str = os.getenv(

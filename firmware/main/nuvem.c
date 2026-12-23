@@ -15,6 +15,7 @@
 #include "freertos/semphr.h"
 #include "rosto.h"
 #include "som.h"
+#include "tarefas.h"
 
 static ajustes_t s_ajustes;
 static nuvem_ao_evento_t s_ao_evento;
@@ -47,9 +48,8 @@ static void apresentar(void)
     cJSON_AddStringToObject(j, "type", "session_start");
     cJSON_AddStringToObject(j, "device_id", "caixinha");
     cJSON_AddStringToObject(j, "token", s_ajustes.token);
-    // Timer e alarme ainda nao existem neste firmware: o gateway nao os
-    // oferece ao modelo enquanto isto for false.
-    cJSON_AddBoolToObject(j, "local_tools", false);
+    // Timer, alarme e lembrete moram aqui (tarefas.c): o gateway pode oferecer.
+    cJSON_AddBoolToObject(j, "local_tools", true);
     enviar_json(j);
 }
 
@@ -81,13 +81,17 @@ static void receber(const char *texto)
             if (e.texto) s_ao_evento(&e);
         }
     } else if (strcmp(tipo, "tool_call") == 0) {
-        // Nao deveria chegar (ver `local_tools`). Responder evita que o turno
-        // fique dez segundos esperando.
+        static char frase[700];   // so esta tarefa usa; a pilha dela e curta
+        const char *nome = cJSON_GetStringValue(cJSON_GetObjectItem(m, "name"));
+        bool pergunta = false;
+        bool ok = nome && tarefas_executar(nome, cJSON_GetObjectItem(m, "args"), frase, sizeof(frase), &pergunta);
+        rosto_depurar("%s: %s", nome ? nome : "?", ok ? frase : "nao conheco");
         cJSON *r = cJSON_CreateObject();
         cJSON_AddStringToObject(r, "type", "tool_result");
         cJSON_AddStringToObject(r, "id", cJSON_GetStringValue(cJSON_GetObjectItem(m, "id")) ?: "");
-        cJSON_AddBoolToObject(r, "ok", false);
-        cJSON_AddStringToObject(r, "error", "este aparelho ainda nao executa timer nem alarme");
+        cJSON_AddBoolToObject(r, "ok", ok);
+        cJSON_AddStringToObject(r, ok ? "value" : "error", ok ? frase : "este aparelho nao sabe fazer isso");
+        if (pergunta) cJSON_AddBoolToObject(r, "expects_reply", true);
         enviar_json(r);
     } else if (strcmp(tipo, "error") == 0) {
         // Erro antes do primeiro `state`: o session_start foi recusado.
@@ -146,7 +150,7 @@ void nuvem_iniciar(const ajustes_t *ajustes, nuvem_ao_evento_t ao_evento)
         .ping_interval_sec = 15,
         .pingpong_timeout_sec = 20,
         .buffer_size = 2048,
-        .task_stack = 6144,
+        .task_stack = 8192,
     };
     s_ws = esp_websocket_client_init(&cfg);
     esp_websocket_register_events(s_ws, WEBSOCKET_EVENT_ANY, ao_ws, NULL);

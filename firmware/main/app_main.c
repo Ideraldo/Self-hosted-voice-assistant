@@ -13,6 +13,7 @@
 #include "rede.h"
 #include "rosto.h"
 #include "som.h"
+#include "tarefas.h"
 
 static const char *TAG = "ideraldinho";
 
@@ -104,6 +105,7 @@ void app_main(void)
     while (!rede_esperar(20000)) {
         rosto_aviso("Sem Wi-Fi: %s\n\nSegure o botao KEY ao ligar\npara configurar de novo.", ajustes.ssid);
     }
+    tarefas_iniciar();
     rosto_aviso("Procurando o gateway");
 
     assistente_rodar(&ajustes);

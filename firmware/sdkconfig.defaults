@@ -45,3 +45,10 @@ CONFIG_LWIP_TCP_SACK_OUT=y
 # Uma tarefa presa num laco reinicia o aparelho em vez de deixa-lo congelado.
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=15
 CONFIG_ESP_TASK_WDT_PANIC=y
+
+# Atualizacao por Wi-Fi: se a versao nova reiniciar antes de falar com o gateway,
+# o carregador volta sozinho para a anterior.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# O relogio dos alarmes: ntp.br primeiro, pool.ntp.org de reserva.
+CONFIG_LWIP_SNTP_MAX_SERVERS=2

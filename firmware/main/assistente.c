@@ -1,4 +1,5 @@
 #include "assistente.h"
+#include "atualizar.h"
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,11 +23,12 @@
 #define ANTES_MS 1500             // o nome entra na gravacao: ajuda o Whisper e confirma a chamada
 #define PRIORIDADE_ESCUTANDO 7    // acima da tela: desenhar nao pode comer pedacos do microfone
 
-typedef enum { EV_TOQUE, EV_NUVEM, EV_BIPE, EV_MODO, EV_CHAMADO } origem_t;
+typedef enum { EV_TOQUE, EV_NUVEM, EV_BIPE, EV_MODO, EV_CHAMADO, EV_VENCIDO, EV_DIZER } origem_t;
 typedef struct {
     origem_t origem;
     nuvem_evento_t nuvem;
     voz_t *voz;   // NUVEM_FALA: ja sendo baixada; NULL = nao vai tocar
+    void *coisa;  // VENCIDO: agenda_item_t; DIZER: a frase. free() de quem recebe
 } evento_t;
 
 static QueueHandle_t s_fila;
@@ -80,6 +82,73 @@ bool assistente_modo_alternar(void)
     evento_t e = {.origem = EV_MODO};    // tira a tarefa principal da espera em que esta
     if (s_fila) xQueueSend(s_fila, &e, 0);
     return s_por_nome;
+}
+
+static void por_na_fila(origem_t origem, void *coisa)
+{
+    evento_t e = {.origem = origem, .coisa = coisa};
+    // Espera: um alarme nao pode se perder porque a fila estava cheia.
+    if (!coisa || !s_fila || xQueueSend(s_fila, &e, pdMS_TO_TICKS(30000)) != pdTRUE) free(coisa);
+}
+
+void assistente_vencido(const agenda_item_t *item)
+{
+    agenda_item_t *copia = malloc(sizeof(*copia));
+    if (copia) *copia = *item;
+    por_na_fila(EV_VENCIDO, copia);
+}
+
+void assistente_dizer(const char *texto)
+{
+    por_na_fila(EV_DIZER, strdup(texto));
+}
+
+// ---------- timer, alarme e lembrete ----------
+
+static void falar(const char *texto)
+{
+    voz_t *v = voz_pedir(texto);
+    voz_tocar(v, &s_parar_fala);
+    voz_soltar(v);
+}
+
+static void esperar_toque(int ms)
+{
+    for (int t = 0; t < ms && !s_parar_fala; t += 50) vTaskDelay(pdMS_TO_TICKS(50));
+}
+
+// Toca ate alguem encostar na tela. So o lembrete precisa de internet, para ser
+// falado; sem ela o aviso toca e o texto fica na tela.
+static void tocar_vencido(const agenda_item_t *i, bool no_ar)
+{
+    char tela[160], frase[AGENDA_TEXTO + 32];
+    if (i->tipo == AG_ALARME) snprintf(tela, sizeof(tela), "%02d:%02d\n\nToque para parar", i->hora, i->minuto);
+    else if (i->tipo == AG_TIMER) snprintf(tela, sizeof(tela), "Acabou o tempo!\n\nToque para parar");
+    else snprintf(tela, sizeof(tela), "Lembrete\n\n%s\n\nToque para parar", i->texto);
+    snprintf(frase, sizeof(frase), "Ei! Lembrete: %s.", i->texto);
+
+    s_parar_fala = false;
+    s_falando = true;           // o toque na tela vira "pode parar"
+    rosto_estado(ROSTO_FALANDO);
+    rosto_por_cima(tela);
+    int64_t inicio = esp_timer_get_time();
+    if (i->tipo == AG_LEMBRETE) {
+        for (int vez = 0; vez < 5 && !s_parar_fala; vez++) {
+            som_aviso();
+            if (no_ar && !s_parar_fala) falar(frase);
+            esperar_toque(vez ? 30000 : 8000);
+        }
+    } else {
+        const int dura_s = i->tipo == AG_ALARME ? 600 : 120;
+        for (;;) {
+            int s = (int)((esp_timer_get_time() - inicio) / 1000000);
+            if (s_parar_fala || s >= dura_s) break;
+            som_alarme(s >= 30 ? 1.0f : 0.2f + 0.8f * s / 30, &s_parar_fala);  // vai subindo
+            esperar_toque(900);
+        }
+    }
+    s_falando = false;
+    rosto_por_cima(NULL);
 }
 
 // ---------- a espera pelo nome ----------
@@ -232,6 +301,26 @@ void assistente_rodar(const ajustes_t *ajustes)
 
         if (e.origem == EV_MODO) continue;
 
+        if (e.origem == EV_VENCIDO) {
+            tocar_vencido(e.coisa, no_ar);
+            free(e.coisa);
+            rosto_estado(em_turno ? ROSTO_PENSANDO : no_ar ? ROSTO_PARADO : ROSTO_FORA_DO_AR);
+            continue;
+        }
+
+        if (e.origem == EV_DIZER) {
+            if (no_ar) {
+                s_parar_fala = false;
+                s_falando = true;
+                rosto_estado(ROSTO_FALANDO);
+                falar(e.coisa);
+                s_falando = false;
+                rosto_estado(em_turno ? ROSTO_PENSANDO : ROSTO_PARADO);
+            }
+            free(e.coisa);
+            continue;
+        }
+
         if (e.origem == EV_BIPE) {
             if (!em_turno) som_bipe();
             continue;
@@ -244,6 +333,7 @@ void assistente_rodar(const ajustes_t *ajustes)
             rosto_depurar("conectado: toque para falar");
             if (!ja_apitou) { ja_apitou = true; som_bipe(); }
             rosto_estado(ROSTO_PARADO);
+            atualizar_deu_certo();
             break;
         case NUVEM_CAIU:
             no_ar = em_turno = false;
