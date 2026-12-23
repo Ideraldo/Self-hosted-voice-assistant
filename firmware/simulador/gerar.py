@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 
 AQUI = Path(__file__).parent
 OBRA, SAIDA = AQUI / "build", AQUI / "saida"
-CENAS = ["parado", "ouvindo", "pensando", "falando", "alegre", "confuso", "desligado", "dormindo",
+CENAS = ["parado", "ouvindo", "pensando", "falando", "alegre", "confuso", "desligado", "dormindo", "noite",
          "volume", "bateria_baixa", "carregando", "debug", "aviso", "conversa"]
 QUADRO = 480 * 480 * 2
 

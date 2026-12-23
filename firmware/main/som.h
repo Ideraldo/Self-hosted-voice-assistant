@@ -15,6 +15,7 @@ typedef enum {
 } gravacao_t;
 
 void som_iniciar(void);
+void som_desligar(void);   // antes de dormir: codecs e amplificador parados
 
 // Um bloco do microfone (FALA_BLOCO_MS, mono, 16 kHz), ja aberto por
 // som_escutar. Com o nivel dele em `*nivel`. false = o microfone falhou.

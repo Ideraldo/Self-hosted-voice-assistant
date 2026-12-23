@@ -72,7 +72,9 @@ static void vigiar_botoes(void *arg)
 
 void app_main(void)
 {
+    energia_espiar();     // acordou so para espiar? volta a dormir aqui mesmo
     ajustes_iniciar();
+    if (energia_quieto()) rosto_escuro();
     rosto_iniciar(assistente_toque);
     energia_iniciar();
 
@@ -88,7 +90,8 @@ void app_main(void)
     rede_iniciar();
 
     ajustes_t ajustes;
-    bool refazer = gpio_get_level(BOTAO_KEY) == 0;
+    // Dormindo, o mesmo botao serve para acordar: ai nao apaga nada.
+    bool refazer = !energia_dormia() && gpio_get_level(BOTAO_KEY) == 0;
     // Ja aqui: desligar tem que funcionar no portal e sem Wi-Fi.
     xTaskCreate(vigiar_botoes, "botoes", 4096, NULL, 4, NULL);
     if (refazer) ajustes_apagar();
@@ -99,14 +102,18 @@ void app_main(void)
 
     som_iniciar();
     s_com_som = true;
+    energia_pode_dormir();
 
-    rosto_aviso("Entrando no Wi-Fi\n%s", ajustes.ssid);
+    // Acordando do sono, o rosto de olhos fechados ja diz tudo.
+    if (!energia_dormia()) rosto_aviso("Entrando no Wi-Fi\n%s", ajustes.ssid);
     rede_conectar(ajustes.ssid, ajustes.senha);
-    while (!rede_esperar(20000)) {
+    // Do sono ele segue mesmo sem Wi-Fi: o alarme nao depende de internet.
+    if (energia_dormia()) rede_esperar(8000);
+    else while (!rede_esperar(20000)) {
         rosto_aviso("Sem Wi-Fi: %s\n\nSegure o botao KEY ao ligar\npara configurar de novo.", ajustes.ssid);
     }
     tarefas_iniciar();
-    rosto_aviso("Procurando o gateway");
+    if (!energia_dormia()) rosto_aviso("Procurando o gateway");
 
     assistente_rodar(&ajustes);
 }

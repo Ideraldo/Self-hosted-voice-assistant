@@ -6,3 +6,4 @@ void tela_iniciar(void);   // painel, toque e LVGL prontos; o LVGL ja comeca a r
 void tela_travar(void);    // obrigatoria antes de qualquer lv_* fora da tarefa da tela
 void tela_soltar(void);
 void tela_brilho(int pct); // so de dentro da tarefa da tela
+void tela_apagar(void);    // painel dormindo; so religando a placa ele volta

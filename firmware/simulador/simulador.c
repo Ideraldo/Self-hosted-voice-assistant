@@ -41,6 +41,7 @@ void tela_iniciar(void)
 void tela_travar(void) {}
 void tela_soltar(void) {}
 void tela_brilho(int pct) { s_pct = pct; }
+void tela_apagar(void) {}
 
 static void rodar(int ms, FILE *saida)
 {
@@ -92,6 +93,7 @@ int main(int argc, char **argv)
         else if (strcmp(cena, "bateria_baixa") == 0) { rosto_bateria(9, false, false); rodar(1200, f); }
         else if (strcmp(cena, "carregando") == 0) { rosto_bateria(48, true, true); rodar(1200, f); }
         else if (strcmp(cena, "dormindo") == 0) { rodar(296000, NULL); rodar(8000, f); }
+        else if (strcmp(cena, "noite") == 0) { rosto_escutando(false); rosto_noite(true); rodar(58000, NULL); rodar(12000, f); fprintf(stderr, "brilho %d%%\n", s_pct); }
         else if (strcmp(cena, "debug") == 0) {
             rosto_debug_alternar();
             rosto_depurar("ouvi: que horas sao?");
