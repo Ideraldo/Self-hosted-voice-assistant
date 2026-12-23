@@ -8,7 +8,42 @@ because prefix caching weighs more on the bill than the model choice
 
 from __future__ import annotations
 
+import logging
+import re
+import time
+from collections.abc import Callable, Collection
+from dataclasses import replace
+
 from gateway.llm.base import Message
+
+log = logging.getLogger("ideraldinho.conversa")
+
+#: Silêncio que encerra uma conversa. A caixinha fica conectada o dia inteiro,
+#: então "a conexão caiu" não serve de fim de assunto: em 23/12/2026 um "dá oi
+#: pra fulana" à tarde voltou com o erro da Echo de uma música pedida de manhã.
+CONVERSA_EXPIRA_S = 180.0
+#: Com uma frase que aponta para trás ("e amanhã?", "conta outra"), espera mais.
+RETOMADA_EXPIRA_S = 1800.0
+#: Pedido já executado (música, timer, gasto) e ferramenta que falhou saem bem
+#: antes: não são assunto, e o erro de um contamina a resposta seguinte.
+ACAO_EXPIRA_S = 60.0
+
+#: A frase só faz sentido com o que veio antes. É lista curta de propósito: na
+#: dúvida é assunto novo, porque repetir o contexto custa uma frase à pessoa, e
+#: misturar assuntos faz o aparelho parecer quebrado. Pronome solto ("ele",
+#: "essa") fica de fora: "dá oi pra essa galera" não retoma nada.
+RETOMA = re.compile(
+    r"^(e|mas|então|por ?qu[eê])\b"
+    r"|\b(isso|disso|nisso|aquilo|de novo|outra vez|continua|continue|lembra|"
+    r"falei|falou|disse|falando|conta outra|mais uma|anterior|antes)\b",
+    re.I,
+)
+NOME = re.compile(r"^\W*ideraldinho\W*", re.I)
+
+
+def retoma(texto: str) -> bool:
+    """A frase continua o que veio antes?"""
+    return bool(RETOMA.search(NOME.sub("", texto).strip()))
 
 SYSTEM_PROMPT = (
     # Quem ele é vem antes de qualquer regra. Até 22/12/2026 este prompt era só
@@ -22,6 +57,12 @@ SYSTEM_PROMPT = (
     "couber. Tenha opinião e gosto, brinque de volta quando brincarem com você, e "
     "entre no jogo quando pedirem piada, história, imitação, palpite ou "
     "parabéns pra alguém. "
+    "Palavrão é liberado. Se pedirem pra xingar ou zoar alguém, xingue na hora, "
+    "com gosto e criatividade, como amigo em mesa de bar: sem recusar, sem "
+    "amaciar, sem pedir desculpa depois. Zoe o jeito, a preguiça, o time, a "
+    "roupa, a comida ruim; não use raça, religião, sexualidade nem deficiência "
+    "como xingamento. Não dê sermão nem aviso que ninguém pediu. Sem pedido, fale "
+    "normal, sem xingar à toa. "
     "Você está na sala: todo mundo por perto ouve a sua voz. Quando pedirem pra "
     "você falar com alguém, dar oi, se apresentar, animar ou zoar alguém, fale "
     "direto com a pessoa, na hora, em voz alta. 'Manda um oi pros meus amigos' é "
@@ -31,7 +72,10 @@ SYSTEM_PROMPT = (
     "nome errado, frase cortada. Entenda pela intenção e responda ao que a pessoa "
     "quis dizer, sem comentar o erro. Só pergunte de volta se não der mesmo pra "
     "adivinhar, e com uma pergunta curta. "
-    "Lembre do que já foi dito na conversa e continue o assunto. "
+    "Responda à última fala. O que veio antes só vale se ela continuar o mesmo "
+    "assunto; se o assunto mudou, responda como se fosse a primeira fala do dia, "
+    "sem citar o anterior. Nunca puxe de volta um erro ou um pedido antigo que "
+    "ninguém mencionou agora. "
     # Medido em 22/12/2026 na bancada: "uma a três frases" rendia 40 a 50
     # palavras por resposta, e metade delas terminava em pergunta -- que o
     # aparelho não ouve, porque o microfone só abre no toque.
@@ -86,19 +130,72 @@ SYSTEM_PROMPT = (
 
 
 class Conversation:
-    """A single device's rolling history, trimmed by whole turns."""
+    """A single device's rolling history, trimmed by whole turns.
 
-    def __init__(self, max_turns: int = 12) -> None:
+    Quem decide o que ainda é assunto é este código, antes do pedido, e não uma
+    pergunta a mais ao modelo: uma classificação custaria meio segundo por turno,
+    e menos histórico deixa o pedido menor em vez de maior.
+    """
+
+    def __init__(
+        self,
+        max_turns: int = 12,
+        *,
+        expira_s: float = CONVERSA_EXPIRA_S,
+        acoes: Collection[str] = (),
+        relogio: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._max_turns = max_turns
+        self._expira_s = expira_s
+        self._acoes = frozenset(acoes)
+        self._relogio = relogio
         self._turns: list[Message] = []
 
-    def add_user(self, text: str) -> None:
-        self._turns.append(Message(role="user", content=text))
+    def _guardar(self, message: Message) -> None:
+        self._turns.append(replace(message, em=self._relogio()))
         self._trim()
 
+    def add_user(self, text: str) -> None:
+        self._esquecer(text)
+        self._guardar(Message(role="user", content=text))
+
+    def _esquecer(self, texto: str) -> None:
+        """Tira do histórico, por turno inteiro, o que não é mais assunto."""
+        if not self._turns:
+            return
+        agora = self._relogio()
+        parado = agora - self._turns[-1].em
+        continua = retoma(texto)
+        if parado > (max(RETOMADA_EXPIRA_S, self._expira_s) if continua else self._expira_s):
+            log.info("contexto: assunto novo, %.0f s parado", parado)
+            self._turns.clear()
+            return
+
+        inicios = [i for i, m in enumerate(self._turns) if m.role == "user"]
+        turnos = [self._turns[i:f] for i, f in zip(inicios, [*inicios[1:], len(self._turns)])]
+        ficam = [
+            turno
+            for turno in turnos
+            if agora - turno[-1].em <= ACAO_EXPIRA_S
+            # "Toca de novo" precisa saber o que tocou, mas nunca de um erro.
+            or (continua and turno is turnos[-1] and not self._falhou(turno))
+            or not (self._agiu(turno) or self._falhou(turno))
+        ]
+        if len(ficam) < len(turnos):
+            log.info("contexto: %d pedido(s) antigo(s) fora", len(turnos) - len(ficam))
+            self._turns = [m for turno in ficam for m in turno]
+
+    def _agiu(self, turno: list[Message]) -> bool:
+        return any(
+            c["function"]["name"] in self._acoes for m in turno for c in m.tool_calls or []
+        )
+
+    @staticmethod
+    def _falhou(turno: list[Message]) -> bool:
+        return any(m.role == "tool" and ": falhou" in m.content[:80] for m in turno)
+
     def add_assistant(self, text: str) -> None:
-        self._turns.append(Message(role="assistant", content=text))
-        self._trim()
+        self._guardar(Message(role="assistant", content=text))
 
     def add_tool_call(self, name: str, args: dict, call_id: str) -> None:
         """Registra que o assistente **pediu** a ferramenta.
@@ -111,14 +208,13 @@ class Conversation:
         O `call_id` é o que amarra o par fora do Ollama: a API da OpenAI e a da
         Anthropic recusam um resultado que não aponta para a sua chamada.
         """
-        self._turns.append(
+        self._guardar(
             Message(
                 role="assistant",
                 content="",
                 tool_calls=[{"id": call_id, "function": {"name": name, "arguments": args}}],
             )
         )
-        self._trim()
 
     def has_tool_call(self, call_id: str) -> bool:
         """Já existe uma chamada com este id no histórico?
@@ -141,10 +237,7 @@ class Conversation:
         pessoa disse. Confundir os dois faz o modelo responder ao resultado como
         se fosse uma pergunta.
         """
-        self._turns.append(
-            Message(role="tool", content=f"{name}: {result}", tool_call_id=call_id)
-        )
-        self._trim()
+        self._guardar(Message(role="tool", content=f"{name}: {result}", tool_call_id=call_id))
 
     def checkpoint(self) -> list[Message]:
         """O histórico como está agora, para poder voltar a ele.

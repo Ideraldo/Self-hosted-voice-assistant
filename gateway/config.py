@@ -99,6 +99,9 @@ class GatewayConfig:
     # Quando a resposta termina em pergunta, o aparelho reabre o microfone
     # sozinho. O numero e quantas vezes seguidas; 0 desliga.
     reabrir_em_pergunta: int = int(os.getenv("REABRIR_EM_PERGUNTA", "3"))
+    # Segundos de silencio que encerram o assunto: a frase seguinte comeca do
+    # zero, a nao ser que retome ("e amanha?").
+    conversa_expira_s: float = float(os.getenv("CONVERSA_EXPIRA_S", "180"))
     # Previsao do tempo (Open-Meteo, sem chave) e relogio. WEATHER_CITY e a
     # cidade de casa: vale quando a pergunta nao diz cidade. "off" desliga a
     # previsao. TIMEZONE e o fuso em que "que horas sao" e respondido -- o do

@@ -20,6 +20,9 @@ class Message:
     #: responde. O Ollama casa os dois pela posição e nunca sentiu falta; as
     #: APIs de nuvem casam pelo id e recusam o histórico inteiro sem ele.
     tool_call_id: str | None = None
+    #: Quando entrou no histórico (`time.monotonic`). Só o histórico usa; nenhum
+    #: provedor manda isto, e duas mensagens iguais continuam iguais.
+    em: float = field(default=0.0, compare=False, repr=False)
 
 
 @dataclass

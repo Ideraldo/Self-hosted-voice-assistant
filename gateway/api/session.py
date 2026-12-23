@@ -30,7 +30,7 @@ from common.messages import (
     Utterance,
 )
 from common.serialization import decode, encode
-from gateway.conversation.history import Conversation
+from gateway.conversation.history import CONVERSA_EXPIRA_S, Conversation
 from gateway.llm.base import LLMProvider
 from gateway.timing import Turn
 from gateway.tools import (
@@ -169,6 +169,13 @@ OFERTA_PRONTA = re.compile(
 )
 
 
+#: Fazem alguma coisa e devolvem a frase pronta: vai ao ar como veio, e o turno
+#: sai cedo do histórico, porque pedido cumprido não é assunto.
+FERRAMENTAS_DE_ACAO = (
+    TERMINAL_TOOLS | CAIXINHA_TOOL_NAMES | SPOTIFY_TOOL_NAMES | LANCAR_TOOL_NAMES
+)
+
+
 class Session:
     def __init__(
         self,
@@ -184,11 +191,12 @@ class Session:
         lancador: object | None = None,
         fuso: str = "America/Sao_Paulo",
         reabrir_em_pergunta: int = 0,
+        conversa_expira_s: float = CONVERSA_EXPIRA_S,
     ) -> None:
         self._ws = websocket
         self._llm = llm
         self._expected_token = expected_token
-        self._conversation = Conversation()
+        self._conversation = Conversation(expira_s=conversa_expira_s, acoes=FERRAMENTAS_DE_ACAO)
         # Sem Spotify configurado, as ferramentas de música não são declaradas.
         # O modelo não vê o que não pode usar -- e um modelo pequeno que vê uma
         # ferramenta indisponível tenta usar mesmo assim (D19).
@@ -546,7 +554,7 @@ class Session:
                 full += FERRAMENTA_QUEBROU
                 break
 
-            if nome in TERMINAL_TOOLS | CAIXINHA_TOOL_NAMES | SPOTIFY_TOOL_NAMES | LANCAR_TOOL_NAMES:
+            if nome in FERRAMENTAS_DE_ACAO:
                 # A frase devolvida já está pronta para ser falada. Ela vai como
                 # está: o modelo reescrevendo isso perde item da lista, e a
                 # rodada extra custa segundos num turno que já é o mais lento.
