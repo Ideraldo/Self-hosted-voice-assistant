@@ -175,6 +175,7 @@ void nuvem_iniciar(const ajustes_t *ajustes, nuvem_ao_evento_t ao_evento)
 
 void nuvem_parar(void)
 {
+    if (!s_ws) return;
     esp_websocket_client_stop(s_ws);
 }
 
@@ -200,6 +201,7 @@ static atomic_int s_falhas, s_cortadas, s_refeitos;
 // servidor ve os pedacos dela. Vai no pedido seguinte, uma vez.
 static int64_t s_fim_da_fala;   // so a tarefa do assistente mexe
 static atomic_int s_espera_ms;
+static atomic_int s_bateria = -1, s_sono_min, s_sono_pct;
 
 #define PARADA_MS 3000          // sem nenhum byte por isto: refaz o pedido
 #define TENTATIVAS 4
@@ -208,6 +210,14 @@ void nuvem_anotar_voz(int falhas, bool cortada)
 {
     atomic_fetch_add(&s_falhas, falhas);
     if (cortada) atomic_fetch_add(&s_cortadas, 1);
+}
+
+void nuvem_anotar_bateria(int pct) { atomic_store(&s_bateria, pct); }
+
+void nuvem_anotar_sono(int minutos, int gastou)
+{
+    atomic_store(&s_sono_pct, gastou);
+    atomic_store(&s_sono_min, minutos);
 }
 
 void nuvem_fim_da_fala(int64_t quando)
@@ -270,6 +280,9 @@ static int pedir(const char *caminho, const char *tipo, const void *corpo, size_
     // O /health nao anota: qualquer um pode chama-lo.
     int espera = tamanho ? atomic_exchange(&s_espera_ms, 0) : 0;
     if (espera > 0) snprintf(estado + strlen(estado), sizeof(estado) - strlen(estado), " espera=%d", espera);
+    int bateria = atomic_load(&s_bateria), sono = tamanho ? atomic_exchange(&s_sono_min, 0) : 0;
+    if (bateria >= 0) snprintf(estado + strlen(estado), sizeof(estado) - strlen(estado), " bat=%d", bateria);
+    if (sono > 0) snprintf(estado + strlen(estado), sizeof(estado) - strlen(estado), " sono=%d:%d", sono, atomic_load(&s_sono_pct));
     esp_http_client_set_url(s_http, url);
     esp_http_client_set_method(s_http, tamanho ? HTTP_METHOD_POST : HTTP_METHOD_GET);
     esp_http_client_set_header(s_http, "X-Caixinha", estado);

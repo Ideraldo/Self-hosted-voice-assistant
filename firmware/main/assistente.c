@@ -4,12 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include "chamado.h"
+#include "energia.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "esp_timer.h"
 #include "nuvem.h"
+#include "rede.h"
 #include "rosto.h"
 #include "som.h"
 #include "voz.h"
@@ -23,7 +25,7 @@
 #define ANTES_MS 1500             // o nome entra na gravacao: ajuda o Whisper e confirma a chamada
 #define PRIORIDADE_ESCUTANDO 7    // acima da tela: desenhar nao pode comer pedacos do microfone
 
-typedef enum { EV_TOQUE, EV_NUVEM, EV_BIPE, EV_MODO, EV_CHAMADO, EV_VENCIDO, EV_DIZER } origem_t;
+typedef enum { EV_TOQUE, EV_NUVEM, EV_BIPE, EV_MODO, EV_CHAMADO, EV_VENCIDO, EV_DIZER, EV_DORMIR } origem_t;
 typedef struct {
     origem_t origem;
     nuvem_evento_t nuvem;
@@ -82,6 +84,14 @@ bool assistente_modo_alternar(void)
     evento_t e = {.origem = EV_MODO};    // tira a tarefa principal da espera em que esta
     if (s_fila) xQueueSend(s_fila, &e, 0);
     return s_por_nome;
+}
+
+bool assistente_dormir(void)
+{
+    if (!s_fila) return false;
+    evento_t e = {.origem = EV_DORMIR};
+    xQueueSend(s_fila, &e, 0);
+    return true;
 }
 
 static void por_na_fila(origem_t origem, void *coisa)
@@ -222,6 +232,7 @@ static bool tem_o_nome(const char *texto)
 static bool ouvir(bool pelo_nome)
 {
     rosto_estado(ROSTO_OUVINDO);
+    rede_economizar(false);
     voz_aquecer();
     size_t amostras = pelo_nome ? s_antes : 0;
     s_parar_gravacao = false;
@@ -304,6 +315,12 @@ void assistente_rodar(const ajustes_t *ajustes)
 
         if (e.origem == EV_MODO) continue;
 
+        if (e.origem == EV_DORMIR) {
+            // O pedido pode ter esperado na fila atras de uma conversa.
+            if (!em_turno && energia_quer_dormir()) { nuvem_parar(); energia_dormir(); }
+            continue;
+        }
+
         if (e.origem == EV_VENCIDO) {
             tocar_vencido(e.coisa, no_ar);
             free(e.coisa);
@@ -334,7 +351,7 @@ void assistente_rodar(const ajustes_t *ajustes)
             no_ar = true;
             rosto_aviso("%s", "");
             rosto_depurar("conectado: toque para falar");
-            if (!ja_apitou) { ja_apitou = true; som_bipe(); }
+            if (!ja_apitou) { ja_apitou = true; if (!energia_quieto()) som_bipe(); }
             rosto_estado(ROSTO_PARADO);
             atualizar_deu_certo();
             break;

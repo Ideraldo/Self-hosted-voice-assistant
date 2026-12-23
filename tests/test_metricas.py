@@ -50,6 +50,14 @@ def test_a_espera_vem_no_cabecalho_da_caixinha(tmp_path):
     assert [json.loads(linha)["espera_ms"] for linha in arquivo.read_text().splitlines()] == [3120]
 
 
+def test_a_noite_na_bateria_entra_na_conta(tmp_path):
+    m, arquivo = ligada(tmp_path)
+    m.caixinha("wifi=-60dBm bat=85 sono=430:3")
+    linhas = [json.loads(linha) for linha in arquivo.read_text().splitlines()]
+    assert (linhas[0]["sono_min"], linhas[0]["sono_pct"]) == (430, 3)
+    assert "dormiu 7.2 h na bateria e gastou 3%" in resumo(linhas)
+
+
 async def test_o_turno_vira_uma_linha_sem_o_que_foi_dito(tmp_path, monkeypatch):
     m, arquivo = ligada(tmp_path)
     monkeypatch.setattr("gateway.api.session.metricas", m)

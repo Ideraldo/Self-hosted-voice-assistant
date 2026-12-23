@@ -13,3 +13,6 @@ bool assistente_modo_alternar(void);
 // De qualquer tarefa. Tocam assim que ele terminar o que estiver fazendo.
 void assistente_vencido(const agenda_item_t *item);   // timer, alarme ou lembrete na hora
 void assistente_dizer(const char *texto);             // uma frase que nao veio do gateway
+// Pede para dormir de verdade quando nao houver conversa; false = ele ainda nao
+// esta rodando, e quem pediu pode dormir direto.
+bool assistente_dormir(void);

@@ -98,7 +98,24 @@ O rosto diz o estado sem texto:
 | falando | verde | a boca abre com o volume real da voz dele e mostra um dente de ouro |
 | contente | azul | uma piscadela |
 | sem conexão | cinza | olhos e boca em traço |
-| cochilando | azul fraco | depois de 5 min parado; um toque acorda |
+| cochilando | azul fraco | depois de 5 min parado (1 min de noite): ronca, solta "z" e, de noite, ganha uma lua; continua atendendo pelo nome |
+| dormindo | tela apagada | só na bateria: ver abaixo |
+
+### Dormir na bateria
+
+Fora da tomada e parado por 10 minutos de noite (23h às 7h) ou 30 de dia, ele
+apaga de verdade: tela, Wi-Fi, microfone e processador. Nesse sono **ele não ouve
+o nome**. Um toque na tela, o **+** ou o botão do meio o acordam, e ele leva alguns
+segundos para se conectar; as duas notas dizem que está pronto.
+
+- **Na tomada ele nunca apaga**: só cochila, e continua atendendo pelo nome. Posto
+  no cabo já dormindo, percebe em até cinco minutos.
+- **Alarme e lembrete tocam.** Ele religa sozinho antes, de tela apagada, acerta o
+  relógio pela internet e espera a hora.
+- Com o modo debug ligado ele não dorme.
+
+Ao acordar, o debug mostra `dormi 7h10 e gastei 3%`, e o número vai para
+`python -m gateway.metricas`. As regras estão em `firmware/main/sono.c`.
 
 A bateria fica no canto superior direito: cinza no uso normal, verde com o cabo
 (com raio enquanto carrega), etiqueta vermelha a partir de 15%.

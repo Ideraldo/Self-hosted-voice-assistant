@@ -26,6 +26,13 @@
 #define BRILHO_SONO 8
 #define REPOUSO_APOS S(30)
 #define SONO_APOS S(300)
+// De noite, no quarto: menos luz em tudo, e o cochilo vem em um minuto.
+#define BRILHO_ATIVO_NOITE 45
+#define BRILHO_REPOUSO_NOITE 12
+#define BRILHO_SONO_NOITE 3
+#define SONO_APOS_NOITE S(60)
+#define RESPIRA S(4.8)       // dormindo: um ciclo de ar
+#define ZES 3
 
 #define OLHO_X 86            // do centro da tela ao centro de cada olho
 #define OLHO_Y 200
@@ -36,7 +43,7 @@
 #define SOBRANCELHA 18
 #define ORELHAS 4            // duas barras de cada lado: o som chegando
 
-typedef enum { BOCA_SORRISO, BOCA_FALA, BOCA_O, BOCA_PONTOS, BOCA_RETA } boca_t;
+typedef enum { BOCA_SORRISO, BOCA_FALA, BOCA_O, BOCA_PONTOS, BOCA_RETA, BOCA_RONCO } boca_t;
 
 // Tudo o que se move: o alvo muda de uma vez, o valor vai atras dele.
 typedef struct { float w, h, x, y; } forma_t;
@@ -46,15 +53,18 @@ static volatile rosto_estado_t s_estado = ROSTO_FORA_DO_AR;
 static volatile uint32_t s_pedido_alegre, s_pedido_confuso, s_pedido_volume;
 static volatile int s_volume_visto, s_nivel, s_pico, s_bateria = -1;
 static volatile bool s_carregando, s_cabo, s_com_aviso, s_escutando;
+static volatile bool s_noite, s_sono, s_escuro, s_mexido;
+static volatile uint32_t s_mexeu;
 static volatile uint32_t s_quadro, s_toque;
 static int s_brilho = -1;
 
 static lv_obj_t *s_rosto, *s_olho[2], *s_pupila[2], *s_brilho_olho[2], *s_arco_olho[2];
-static lv_obj_t *s_palpebra[2], *s_sobrancelha[2], *s_corte, *s_orelha[ORELHAS], *s_sorriso, *s_boca, *s_dente, *s_ponto[3], *s_z;
+static lv_obj_t *s_palpebra[2], *s_sobrancelha[2], *s_corte, *s_orelha[ORELHAS], *s_sorriso, *s_boca, *s_dente, *s_ponto[3], *s_z[ZES], *s_lua, *s_lua_corte;
 static lv_obj_t *s_texto, *s_debug, *s_volume, *s_volume_cheio, *s_volume_texto;
 static lv_obj_t *s_canto, *s_microfone, *s_pilha, *s_pilha_cheia, *s_pilha_bico, *s_pilha_texto;
 static forma_t s_f_olho[2], s_v_olho[2];
 static lv_point_precise_t s_p_palpebra[2][2], s_p_sobrancelha[2][2], s_p_corte[2];
+static float s_ar;           // 0 a 1: quanto ar tem no peito, dormindo
 static float s_som;          // o nivel suavizado: sobe rapido, desce quase tao rapido
 
 #define DEBUG_LINHAS 3
@@ -181,9 +191,19 @@ static void montar(void)
     lv_obj_set_style_border_color(s_dente, lv_color_hex(COR_FUNDO), 0);
     lv_obj_set_style_border_opa(s_dente, LV_OPA_COVER, 0);
     for (int i = 0; i < 3; i++) s_ponto[i] = bloco(s_rosto, 28, 28, 14);
-    s_z = lv_label_create(s_rosto);
-    lv_obj_set_style_text_font(s_z, &lv_font_montserrat_28, 0);
-    lv_label_set_text(s_z, "z");
+    // Cada "z" nasce pequeno e o maior ja vai longe.
+    static const lv_font_t *const letra[ZES] = {&lv_font_montserrat_16, &lv_font_montserrat_20, &lv_font_montserrat_28};
+    for (int i = 0; i < ZES; i++) {
+        s_z[i] = lv_label_create(s_rosto);
+        lv_obj_set_style_text_font(s_z[i], letra[i], 0);
+        lv_label_set_text(s_z[i], i == ZES - 1 ? "Z" : "z");
+    }
+    s_lua = bloco(s_rosto, 48, 48, 24);
+    lv_obj_set_pos(s_lua, 96, 44);
+    cor(s_lua, 0xffe2a0);
+    s_lua_corte = bloco(s_rosto, 44, 44, 22);
+    lv_obj_set_pos(s_lua_corte, 114, 36);
+    cor(s_lua_corte, COR_FUNDO);
 
     // A bateria: discreta quando esta tudo bem, uma etiqueta vermelha quando nao.
     s_canto = caixa(tela, 480, 60);
@@ -320,7 +340,7 @@ static void desenhar_boca(boca_t quer, uint32_t c_quer, float fase)
     float k = passo < 0 ? encolhe[passo + 2] : passo < 3 ? cresce[passo] : 1;
     if (passo < 3 && ++passo == 0) boca = quer;
 
-    bool bloco_visivel = boca == BOCA_FALA || boca == BOCA_O || boca == BOCA_RETA;
+    bool bloco_visivel = boca == BOCA_FALA || boca == BOCA_O || boca == BOCA_RETA || boca == BOCA_RONCO;
     ver(s_sorriso, boca == BOCA_SORRISO);
     ver(s_boca, bloco_visivel);
     for (int i = 0; i < 3; i++) ver(s_ponto[i], boca == BOCA_PONTOS);
@@ -343,6 +363,11 @@ static void desenhar_boca(boca_t quer, uint32_t c_quer, float fase)
     case BOCA_O:
         w = h = 38;
         topo = BOCA_Y - 19;
+        break;
+    case BOCA_RONCO:         // abre ao puxar o ar, quase fecha ao soltar
+        w = 26 + 12 * s_ar;
+        h = 12 + 26 * s_ar;
+        topo = BOCA_Y - h / 2;
         break;
     case BOCA_RETA:
         w = 60;
@@ -383,9 +408,19 @@ static void quadro(lv_timer_t *timer)
     if (s_pedido_volume != visto_volume) { visto_volume = s_pedido_volume; volume_ate = t + S(1.8); mexeu_em = t; }
     if (s_toque != visto_toque) { visto_toque = s_toque; toque = 4; mexeu_em = t; }
     if (e != visto_estado) { visto_estado = e; mudou_em = mexeu_em = t; }
-    if (e == ROSTO_OUVINDO || e == ROSTO_PENSANDO || e == ROSTO_FALANDO) mexeu_em = t;
+    if (e == ROSTO_OUVINDO || e == ROSTO_PENSANDO || e == ROSTO_FALANDO) { mexeu_em = t; s_mexido = true; }
+    if (toque || t < volume_ate) s_mexido = true;
+    if (s_mexido) s_escuro = false;
+    s_mexeu = mexeu_em;
     bool vivo = e != ROSTO_FORA_DO_AR;
-    bool sono = e == ROSTO_PARADO && t - mexeu_em > SONO_APOS;
+    bool noite = s_noite;
+    bool sono = e == ROSTO_PARADO && t - mexeu_em > (noite ? SONO_APOS_NOITE : SONO_APOS);
+    static uint32_t dorme_desde;
+    if (!sono) dorme_desde = t;
+    s_sono = sono;
+    // Ja adormecido, um terco dos quadros: o movimento e lento, e desenhar gasta.
+    if (t - dorme_desde > S(3) && t % 3) return;
+    s_ar = sono ? 0.5f - 0.5f * cosf(6.2832f * (t % RESPIRA) / RESPIRA) : 0;
     bool confuso = t < confuso_ate;
     bool alegre = t < alegre_ate && e == ROSTO_PARADO && !confuso;
 
@@ -428,7 +463,7 @@ static void quadro(lv_timer_t *timer)
         px = olha_x;
         py = olha_y;
         olho.y = 4 * sinf(fase);   // respira
-        if (sono) olho.h = 12;
+        if (sono) { olho.h = 12; olho.y = 10 - 12 * s_ar; px = py = 0; boca = BOCA_RONCO; }
         break;
     case ROSTO_OUVINDO:
         olho.w = 108;
@@ -542,13 +577,17 @@ static void quadro(lv_timer_t *timer)
         por(s_orelha[i], x[i], OLHO_Y + 10, 16, h);
     }
 
-    // Dormindo: um "z" sobe ao lado do olho.
-    ver(s_z, sono);
-    if (sono) {
-        int ciclo = t % S(3);
-        lv_obj_set_style_text_color(s_z, lv_color_hex(c), 0);
-        lv_obj_set_pos(s_z, 384 + ciclo / 8, OLHO_Y - 20 - ciclo * 50 / S(3));
+    // Dormindo: os "z" saem um atras do outro, balancando, e somem no alto.
+    for (int i = 0; i < ZES; i++) {
+        ver(s_z[i], sono);
+        if (!sono) continue;
+        float k = ((t + (ZES - 1 - i) * RESPIRA / ZES) % RESPIRA) / (float)RESPIRA;
+        lv_obj_set_style_text_color(s_z[i], lv_color_hex(c), 0);
+        lv_obj_set_style_text_opa(s_z[i], (lv_opa_t)(255 * (k < 0.7f ? 1 : (1 - k) / 0.3f)), 0);
+        lv_obj_set_pos(s_z[i], (int)(404 + 26 * k + 6 * sinf(k * 9)), (int)(OLHO_Y - 26 - 120 * k));
     }
+    ver(s_lua, sono && noite);
+    ver(s_lua_corte, sono && noite);
 
     ver(s_rosto, !s_com_aviso);   // com um aviso na tela, so o aviso
     passear(t, e == ROSTO_PARADO || !vivo, &anda_x, &anda_y);
@@ -575,7 +614,10 @@ static void quadro(lv_timer_t *timer)
     // De noite ele acorda aos poucos: um clarao no escuro doi.
     static float claro = BRILHO_ATIVO;
     uint32_t parado = t - mexeu_em;
-    float alvo = sono ? BRILHO_SONO : parado > REPOUSO_APOS ? BRILHO_REPOUSO : BRILHO_ATIVO;
+    float alvo = sono ? (noite ? BRILHO_SONO_NOITE : BRILHO_SONO)
+               : parado > REPOUSO_APOS ? (noite ? BRILHO_REPOUSO_NOITE : BRILHO_REPOUSO)
+               : noite ? BRILHO_ATIVO_NOITE : BRILHO_ATIVO;
+    if (s_escuro) alvo = claro = 0;
     claro += alvo > claro ? (alvo - claro > 4 ? 4 : alvo - claro) : (alvo - claro < -2 ? -2 : alvo - claro);
     brilho((int)claro);
 }
@@ -606,6 +648,23 @@ void rosto_alegre(void) { s_pedido_alegre++; }
 void rosto_confuso(void) { s_pedido_confuso++; }
 void rosto_escutando(bool sim) { s_escutando = sim; }
 uint32_t rosto_quadros(void) { return s_quadro; }
+void rosto_noite(bool sim) { s_noite = sim; }
+bool rosto_dormindo(void) { return s_sono; }
+bool rosto_em_debug(void) { return s_debug_ligado; }
+void rosto_escuro(void) { s_escuro = true; }
+bool rosto_mexido(void) { return s_mexido; }
+
+int rosto_parado_s(void)
+{
+    if (s_estado != ROSTO_PARADO && s_estado != ROSTO_FORA_DO_AR) return 0;
+    return (int)((s_quadro - s_mexeu) * QUADRO_MS / 1000);
+}
+
+void rosto_apagar(void)
+{
+    tela_travar();   // sem soltar: ninguem mais desenha ate a placa apagar
+    tela_apagar();
+}
 
 void rosto_nivel(int pct)
 {

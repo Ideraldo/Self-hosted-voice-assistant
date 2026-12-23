@@ -47,9 +47,15 @@ void rede_conectar(const char *ssid, const char *senha)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
     ESP_ERROR_CHECK(esp_wifi_start());
-    // Sem economia de energia: ela esta na tomada, e o modo economico custa
-    // centenas de ms em cada pedido.
+    // Sem economia enquanto conversa: ela custa centenas de ms em cada pedido.
     esp_wifi_set_ps(WIFI_PS_NONE);
+}
+
+void rede_economizar(bool sim)
+{
+    static bool economizando;
+    if (sim == economizando) return;
+    if (esp_wifi_set_ps(sim ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE) == ESP_OK) economizando = sim;
 }
 
 bool rede_esperar(int ms)

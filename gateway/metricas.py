@@ -34,6 +34,8 @@ CASA_EM_S = 15.0
 ESPERA_MAXIMA_MS = 60_000
 
 ESPERA = re.compile(r"\bespera=(\d{1,6})\b")
+#: Minutos dormindo na bateria, e quantos por cento a noite gastou.
+SONO = re.compile(r"\bsono=(\d{1,5}):(\d{1,3})\b")
 
 #: (campo, o que é), na ordem em que as coisas acontecem.
 ETAPAS = [
@@ -98,6 +100,8 @@ class Metricas:
         achou = ESPERA.search(estado)
         if achou and 0 < int(achou[1]) <= ESPERA_MAXIMA_MS:
             self.gravar(espera_ms=int(achou[1]))
+        if dormiu := SONO.search(estado):
+            self.gravar(sono_min=int(dormiu[1]), sono_pct=int(dormiu[2]))
 
 
 metricas = Metricas()
@@ -112,9 +116,13 @@ def resumo(linhas: list[dict]) -> str:
     def valores(campo: str) -> list[float]:
         return [m[campo] for m in linhas if isinstance(m.get(campo), (int, float))]
 
+    sono = ""
+    if minutos := sum(valores("sono_min")):
+        sono = f"dormiu {minutos / 60:.1f} h na bateria e gastou {sum(valores('sono_pct')):.0f}% dela"
     turnos = [m for m in linhas if "primeira_frase_ms" in m]
     if not turnos:
-        return "Nenhum turno medido nesse período. Converse um pouco e rode de novo."
+        nada = "Nenhum turno medido nesse período. Converse um pouco e rode de novo."
+        return f"{nada}\n{sono}".strip()
     saida = [f"{len(turnos)} turnos", "", f"{'metade até':>10} {'9 em 10 até':>12} {'medidas':>8}"]
     for campo, nome in ETAPAS:
         v = valores(campo)
@@ -134,6 +142,8 @@ def resumo(linhas: list[dict]) -> str:
         # -1 é onde o próprio Whisper considera que não entendeu.
         ruins = sum(1 for c in certezas if c < -1)
         saida.append(f"ouviu mal em {ruins} de {len(certezas)} falas")
+    if sono:
+        saida.append(sono)
     return "\n".join(saida)
 
 

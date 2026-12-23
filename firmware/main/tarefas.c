@@ -75,6 +75,19 @@ void tarefas_iniciar(void)
     if (xTaskCreate(vigiar, "agenda", 4096, NULL, 5, NULL) != pdPASS) rosto_depurar("sem memoria para os alarmes");
 }
 
+int64_t tarefas_proximo(void)
+{
+    if (!s_agenda) return 0;
+    int64_t proximo = 0;
+    xSemaphoreTake(s_trava, portMAX_DELAY);
+    for (int i = 0; i < s_agenda->n; i++) {
+        int64_t q = s_agenda->itens[i].quando;
+        if (!proximo || q < proximo) proximo = q;
+    }
+    xSemaphoreGive(s_trava);
+    return proximo;
+}
+
 static int numero(const cJSON *args, const char *nome, int padrao)
 {
     const cJSON *v = cJSON_GetObjectItem(args, nome);

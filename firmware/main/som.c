@@ -57,6 +57,14 @@ void som_iniciar(void)
     abrir(SOM_TAXA_DE_GRAVACAO);
 }
 
+void som_desligar(void)
+{
+    if (!s_falante) return;
+    s_taxa = 0;
+    esp_codec_dev_close(s_falante);
+    esp_codec_dev_close(s_microfone);
+}
+
 #define POR_BLOCO (SOM_TAXA_DE_GRAVACAO * FALA_BLOCO_MS / 1000)
 
 bool som_escutar(void)

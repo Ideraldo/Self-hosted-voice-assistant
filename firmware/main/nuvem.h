@@ -36,6 +36,10 @@ char *nuvem_transcrever(const int16_t *pcm, size_t amostras);
 // mais de um segundo nesta placa, e cabe enquanto a pessoa ainda fala.
 void nuvem_aquecer(void);
 
+// Bateria agora, e quanto o ultimo sono durou e gastou.
+void nuvem_anotar_bateria(int pct);
+void nuvem_anotar_sono(int minutos, int gastou);
+
 // Quanto a pessoa esperou. Segue no proximo pedido, como o resto.
 void nuvem_fim_da_fala(int64_t quando);  // esp_timer da ultima palavra; 0 = esquece
 void nuvem_primeiro_som(void);           // comecou a tocar: fecha a conta da espera

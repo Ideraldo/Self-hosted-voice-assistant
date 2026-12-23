@@ -1782,3 +1782,29 @@ da documentação até haver dias de uso no arquivo.
 **Deixado de fora:** encurtar o silêncio que encerra a fala (1,1 s) e transcrever
 antes de ele acabar. O primeiro corta quem pensa no meio da frase; o segundo é
 trabalho grande. A medida decide se vale.
+
+---
+
+## D35 — Na bateria ele dorme de verdade, e aí não ouve o nome
+
+**O problema, em 23/12/2026:** uma noite na bateria bastou para zerá-la. O cochilo
+de cinco minutos só fechava os olhos: o Wi-Fi seguia sem economia (o firmware
+supunha tomada), e o microfone e a rede do nome rodavam sem parar.
+
+**O que foi feito.** Na bateria e parado, sono profundo (`energia.c`, `sono.c`).
+Acorda por toque, botão, cabo ou alarme. No cochilo, ainda acordado, o rádio
+economiza e a tela desenha um terço dos quadros.
+
+**Por que não só desligar o microfone.** O Wi-Fi ligado e o processador acordado
+continuariam gastando a noite inteira. O sono leve do ESP32, que manteria a
+conexão, mexe em todos os periféricos ao mesmo tempo; o profundo recomeça do zero,
+que é o caminho mais usado e testado deste firmware.
+
+**O que se perde.** Chamar pelo nome, de madrugada, fora da tomada. E alguns
+segundos ao acordar.
+
+**O relógio.** Dormindo ele erra alguns por cento, meia hora numa noite no pior
+caso. Por isso religa a 90% do caminho, acerta pela internet e dorme de novo.
+
+**Ainda não medido:** quanto a noite gasta agora. A tela, os codecs e o próprio chip
+de energia continuam alimentados, e quanto isso soma só a placa diz.

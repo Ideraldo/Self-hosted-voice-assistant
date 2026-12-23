@@ -34,3 +34,11 @@ void rosto_nivel(int pct);      // 0-100: a voz dele abre a boca, a da pessoa mo
 void rosto_bateria(int pct, bool carregando, bool cabo);  // pct -1 = sem bateria
 void rosto_escutando(bool sim);  // microfone aberto a espera do nome: tres barrinhas no canto
 uint32_t rosto_quadros(void);   // cresce enquanto a tela esta viva
+
+void rosto_noite(bool sim);     // de noite dorme mais cedo, com menos luz e uma lua
+bool rosto_dormindo(void);
+int rosto_parado_s(void);       // ha quantos segundos ninguem fala com ele; 0 = em conversa
+bool rosto_em_debug(void);
+void rosto_escuro(void);        // antes de iniciar: tela apagada ate alguem mexer
+bool rosto_mexido(void);        // alguem ja mexeu desde que ligou
+void rosto_apagar(void);        // apaga o painel e para de desenhar: so antes de dormir
