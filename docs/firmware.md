@@ -9,14 +9,19 @@ três endereços que o cliente web usa.
 | etapa | onde roda | endereço |
 |---|---|---|
 | ouvir e detectar o fim da fala | placa | |
-| transcrever | gateway | `POST /stt` (WAV cru, 16 kHz mono) |
+| atender pelo nome | placa | |
+| guardar e tocar timer e alarme | placa | |
+| transcrever | gateway | `POST /stt` (16 kHz mono, comprimido) |
 | conversar | gateway | `wss://.../ws` |
 | voz da resposta | gateway | `POST /tts`, tocado conforme chega |
 | rosto | placa | olhos e boca na tela inteira: a caixinha já é o corpo |
 
-**Estado (22/12/2026): roda na placa.** Tela, toque, portal, Wi-Fi e conexão com
-o gateway funcionam. A volta completa (ouvir, transcrever, responder em voz
-alta) ainda está sendo acertada com o modo debug.
+**Estado (23/12/2026): em uso na mesa.** A conversa inteira funciona, por nome ou
+por toque.
+
+**O que comprar:** a placa, com ou sem bateria, e um cabo USB-C de dados. Tela,
+microfones e alto-falante já vêm nela. Os módulos e como se ligam estão
+desenhados em [arquitetura.md](arquitetura.md#1-visão-geral).
 
 ## Gravar
 
@@ -118,7 +123,7 @@ da rede.
 
 Pela USB: `python -m serial.tools.miniterm COM5 115200` (sai com `Ctrl+]`).
 
-## O dia em que ela chegar
+## A primeira vez, passo a passo
 
 A ordem importa: cada passo isola uma peça, e o primeiro que falhar diz onde
 está o problema.
@@ -129,11 +134,11 @@ está o problema.
 3. Faça a configuração. O rosto aparece cinza e, em segundos, azul.
    Ficou cinza: Wi-Fi errado, endereço errado ou gateway fora do ar.
    Apareceu "recusou o token": o token está errado.
-4. Toque e fale. A antena acende e as ondas andam; depois de 1,6 s de silêncio
-   ele passa a pensar.
+4. Toque e fale. O rosto fica âmbar, com barras que seguem a sua voz; depois de
+   1,1 s de silêncio ele passa a pensar.
 5. Ele responde em voz alta.
 
-## O que é palpite até a placa chegar
+## O que talvez precise de ajuste na sua
 
 - **Ganho do microfone e limiar de fala** (`som.c`): os números de partida são
   os do exemplo oficial. Dentro da caixa impressa o microfone pode precisar de

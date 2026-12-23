@@ -1720,3 +1720,32 @@ espontânea** — a bancada testa o código, não o modelo.
 
 **Revisar esta decisão quando:** houver log de fala espontânea suficiente
 para medir se o modelo escolhe o `tipo` certo sem eu escrever a frase.
+
+---
+
+## D33 — O aparelho é um ESP32, e o áudio passa a cruzar a rede
+
+**Plano:** uma Raspberry Pi 5 rodando `device/`, com transcrição e voz locais
+(D1, D7, D13). O gateway não carrega modelo (D15).
+
+**O que foi feito, em 22/12/2026:** uma placa ESP32-S3 pronta, com tela,
+microfones e alto-falante, num cubo de 46 mm. Ela não roda Whisper nem Piper,
+então os dois passaram para o gateway (`stt/ouvido.py`, `tts/voz.py`).
+
+**Por quê.** A caixa impressa é pequena, e a Pi com tela, microfone e caixa de som
+não cabia nela. A placa custa perto de R$ 270 com imposto, liga na hora e não tem
+sistema operacional para manter. O cliente web já tinha obrigado o gateway a
+transcrever e falar, então o servidor estava pronto.
+
+**O que se perde.**
+
+- O áudio sai de casa. Vai só até o meu gateway, por TLS e com token, e nunca a um
+  serviço de voz de terceiros: esse pedaço da D2 continua de pé.
+- Sem internet não há conversa. Na Pi, o nível 0 responderia as horas offline.
+
+**O que não mudou.** Timer e alarme tocam no aparelho, com a internet caída. O nome
+é reconhecido na placa: antes dele, nenhum som sai. E o WebSocket continua só de
+texto; o áudio vai por pedidos HTTP à parte.
+
+`device/` continua como cliente de desenvolvimento, e é o caminho para quem quiser
+tudo em casa.

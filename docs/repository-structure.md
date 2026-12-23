@@ -19,17 +19,18 @@ A seção 14 do plano fixa duas coisas como inegociáveis. A primeira é **dois
 processos separados desde o primeiro commit**, conversando exclusivamente por
 WebSocket. A estrutura reflete isso literalmente:
 
-| Pasta | O que é | Onde roda hoje | Onde roda depois |
-|---|---|---|---|
-| `device/` | O aparelho | processo no PC (mic + alto-falante) | Raspberry Pi 5 |
-| `gateway/` | O servidor | `uvicorn` no PC, sem contêiner | Docker numa VPS em São Paulo |
-| `common/` | O contrato entre os dois | importado pelos dois | idem |
-| `lab/` | A bancada de avaliação | só no PC | não vai para lugar nenhum |
+| Pasta | O que é | Onde roda |
+|---|---|---|
+| `firmware/` | A caixinha: C com ESP-IDF | ESP32-S3, na mesa |
+| `gateway/` | O servidor | Docker numa VPS |
+| `device/` | O primeiro aparelho, em Python: transcreve e fala sozinho | PC, para desenvolver |
+| `common/` | O contrato das mensagens | importado por `device/` e `gateway/` |
+| `lab/` | A bancada de avaliação e de treino | só no PC |
 
-O contêiner do gateway existe e já rodou — numa máquina Linux com Docker Engine
-e, desde então, no CI a cada push —, mas não é como o gateway roda no dia a dia:
-no PC de desenvolvimento não há Docker ([D16](decisions.md)). O que foi e o que
-não foi verificado está em [gateway-e-modelo.md](gateway-e-modelo.md).
+O plano previa uma Raspberry Pi rodando `device/`; o que foi para a mesa é um ESP32
+([D33](decisions.md)). Onde este arquivo diz "na Pi", leia "no aparelho". O firmware
+não importa `common/`, porque é C: quem muda uma mensagem lá muda também
+`firmware/main/nuvem.c`.
 
 A linha entre `device/` e `gateway/` é uma **fronteira de rede**. Um
 `from gateway.llm import ...` dentro de `device/` quebra a regra 1 da seção 2 —
@@ -114,22 +115,28 @@ A tela é vitrine, o timer é função — e essa ordem é a decisão, não um a
 ```
 gateway/
   api/             WebSocket + autenticação por token
-  llm/             base.py (Protocol LLMProvider) + ollama.py
-  tts/             base.py (Protocol TextToSpeech) + stub.py, que emite
-                   silêncio. Sobra da Fase 0: nada importa este pacote
-                   desde a D1, e o cache de frases fixas do plano
-                   nunca foi escrito
-  tools/           device_tools.py: o LLM pede, o dispositivo executa (D18)
+  llm/             base.py (Protocol LLMProvider), anthropic.py,
+                   openai_compat.py, ollama.py e fallback.py
+  stt/             ouvido.py: faster-whisper, para quem não transcreve em casa
+  tts/             voz.py: Piper. base.py e stub.py sobraram da Fase 0
+  tools/           device_tools.py e caixinha_tools.py: o LLM pede, o
+                   aparelho executa (D18)
                    spotify.py: o gateway executa, porque aqui há segredo (D21)
-                   spotify_auth.py: consentimento, roda uma vez
+                   financas.py e lancar.py: o app de finanças, por mcp_client.py
+                   dinheiro.py: valor, data e confirmação falados
+                   clima.py: previsão do tempo e relógio
                    search.py: busca na internet, provedor trocável (D24)
-  data/            refresh token do Spotify — fora do git e fora da imagem
-  conversation/    histórico e montagem de contexto
+                   *_auth.py: consentimento, roda uma vez
+  web/             a página do celular, servida em /app
+  data/            tokens, vozes e modelos, fora do git e da imagem
+  conversation/    personalidade, histórico e montagem de contexto
   timing.py        marca e loga o tempo de cada etapa do turno
-  config.py        segredos e parâmetros — nunca saem do servidor
-  main.py          o app FastAPI, /health e build_llm; sobe com uvicorn
-  Dockerfile       imagem enxuta: só requirements-gateway.txt (D15)
-  docker-compose.yml   o gateway, com o volume gateway-data para o token
+  config.py        segredos e parâmetros, que nunca saem do servidor
+  main.py          o app FastAPI: /ws, /stt, /tts, /app e /health
+  Dockerfile       a imagem
+  docker-compose.yml        o gateway sozinho, no PC
+  docker-compose.prod.yml   o gateway atrás do Caddy, na VPS
+  Caddyfile                 TLS e as rotas que existem para fora
 ```
 
 Na raiz, ao lado deles: `requirements-gateway.txt` (o que a imagem instala) e
@@ -140,7 +147,7 @@ levariam segredo para dentro da imagem).
 `llm/` segue o padrão que o plano pede: `base.py` define a interface, o arquivo
 vizinho é uma implementação, e **nada fora de `build_llm` (em `main.py`) sabe
 qual está ativa**. É isso que permite trocar o Ollama por uma API de nuvem sem
-tocar em `api/`. Hoje há uma implementação só. `tools/search.py` repete o
+tocar em `api/`. `tools/search.py` repete o
 desenho em arquivo único: `SearchProvider`, com `DuckDuckGo` e `Brave` atrás.
 
 `conversation/` é separado de `llm/` porque histórico e montagem de prompt não

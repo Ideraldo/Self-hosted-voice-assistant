@@ -11,6 +11,17 @@ critério de aceite, ele é a meta, não uma medição. O que já foi medido est
 O que organiza a fila é a pergunta "isto depende de quê?" — de nada, da VPS, do
 hardware, ou de uma decisão minha.
 
+**Situação em 23/12/2026.** Boa parte da fila abaixo já saiu, e o texto dela fica
+como registro. Feito: VPS com TLS e `wss://` (B1), cliente nativo da Anthropic com
+o Haiku no ar (A2), pergunta que reabre o microfone (A4), gasto por voz com
+confirmação (A6), lembrete. O hardware deixou de ser a Pi e virou um ESP32
+([D33](decisions.md)), então o grupo C perdeu o sentido como está escrito.
+
+Continua aberto: a bancada de LLM com mais de um modelo (A3), as medidas de
+finanças (A7), o modo tradutor (A8), falso positivo do nome por hora na sala real
+(A9), backup do volume (B2) e uma chave da Brave para a busca não depender do
+DuckDuckGo na VPS.
+
 ---
 
 ## O que mudou o plano
