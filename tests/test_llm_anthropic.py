@@ -141,7 +141,7 @@ async def test_o_cache_cobre_ferramentas_e_sistema_e_nao_o_historico():
     servidor = Servidor(sse(*texto(0, "Oi.")))
     await coletar(provedor(servidor), OLA, [TIMER])
     corpo = servidor.corpos[0]
-    assert corpo["system"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert corpo["system"][-1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
     assert "cache_control" not in json.dumps(corpo["messages"])
 
 
@@ -305,3 +305,61 @@ def test_sem_chave_o_gateway_diz_o_que_falta():
     c = LLMConfig("anthropic", "claude-haiku-5-5", None, None, None, None, {})
     with pytest.raises(ValueError, match="LLM_API_KEY"):
         build_llm(c, None)
+
+
+# ---------- a espera ----------
+
+
+async def test_o_uso_e_o_tempo_pensando_chegam_a_quem_mede():
+    inicio = {"type": "message_start", "message": {"usage": {
+        "input_tokens": 20, "cache_read_input_tokens": 5000, "cache_creation_input_tokens": 0, "output_tokens": 1}}}
+    fim = {"type": "message_delta", "delta": {}, "usage": {"output_tokens": 42}}
+    deltas = await coletar(provedor(Servidor(sse(inicio, *pensamento(0, "hm"), *texto(1, "Oi."), fim))), OLA)
+    assert [d.text for d in deltas] == ["Oi.", None]
+    uso = deltas[-1].uso
+    assert (uso["entrada"], uso["cache_lido"], uso["saida"]) == (5020, 5000, 42)
+    assert uso["pensou_ms"] >= 1
+
+
+async def test_aquecer_manda_o_mesmo_prefixo_e_nao_gera_resposta():
+    servidor = Servidor(httpx.Response(200, json={}), sse(*texto(0, "Oi.")))
+    p = provedor(servidor, effort="low")
+    await p.aquecer(OLA, [TIMER])
+    await coletar(p, OLA, [TIMER])
+    quente, real = servidor.corpos
+    assert quente["max_tokens"] == 0 and "stream" not in quente
+    # Um byte diferente aqui e o cache guardado nao serve para o pedido de verdade.
+    for campo in ("model", "system", "tools", "output_config"):
+        assert quente[campo] == real[campo]
+
+
+async def test_aquecer_nao_repete_logo_depois_nem_antes_de_saber_o_que_aquecer():
+    servidor = Servidor(httpx.Response(200, json={}))
+    p = provedor(servidor)
+    await p.aquecer()
+    assert servidor.corpos == []
+    await p.aquecer(OLA, [])
+    await p.aquecer()
+    assert len(servidor.corpos) == 1
+
+
+async def test_aquecimento_recusado_nao_levanta_nem_insiste():
+    servidor = Servidor(httpx.Response(400, text="max_tokens: must be >= 1"))
+    p = provedor(servidor)
+    await p.aquecer(OLA, [])
+    p._usado_em = float("-inf")
+    await p.aquecer()
+    assert len(servidor.corpos) == 1
+
+
+@pytest.mark.parametrize("modelo, configurado, vai", [
+    ("claude-haiku-5-5", None, "low"),
+    ("claude-haiku-5-5", "medium", "medium"),
+    ("claude-haiku-4-5", None, None),
+])
+def test_o_haiku_que_pensa_por_padrao_pensa_pouco(modelo, configurado, vai):
+    from gateway.main import _esforco
+
+    c = LLMConfig(provider="anthropic", model=modelo, base_url=None, api_key=CHAVE,
+                  reasoning_effort=configurado, temperature=None, extra_body={})
+    assert _esforco(c) == vai

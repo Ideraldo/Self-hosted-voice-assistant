@@ -123,7 +123,7 @@ O que notar:
 | Lançar gasto | `gateway/tools/lancar.py` | o modelo propõe; leitura de volta, "sim" e escrita são do código |
 | Na placa | `gateway/tools/caixinha_tools.py`, `firmware/main/tarefas.c` | timer, alarme, lembrete e atualização por Wi-Fi |
 | Dinheiro falado | `gateway/tools/dinheiro.py` | valor, data e confirmação por extenso, só funções puras |
-| Tempos do turno | `gateway/timing.py` | marca e loga cada etapa |
+| Tempos do turno | `gateway/timing.py`, `gateway/metricas.py` | marca cada etapa, guarda no volume e resume |
 | Contrato | `common/messages.py`, `common/serialization.py` | os tipos de mensagem e o JSON |
 | Contêiner | `gateway/Dockerfile`, `docker-compose.prod.yml`, `Caddyfile` | roda na VPS atrás do Caddy; o CI sobe o mesmo compose a cada push |
 

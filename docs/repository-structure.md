@@ -131,6 +131,7 @@ gateway/
   data/            tokens, vozes e modelos, fora do git e da imagem
   conversation/    personalidade, histórico e montagem de contexto
   timing.py        marca e loga o tempo de cada etapa do turno
+  metricas.py      guarda as medidas da espera e resume: python -m gateway.metricas
   config.py        segredos e parâmetros, que nunca saem do servidor
   main.py          o app FastAPI: /ws, /stt, /tts, /app e /health
   Dockerfile       a imagem

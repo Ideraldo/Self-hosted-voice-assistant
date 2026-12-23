@@ -14,6 +14,11 @@ def test_o_prompt_diz_que_falar_com_alguem_e_falar_em_voz_alta():
     assert "não pra enviar mensagem" in SYSTEM_PROMPT
 
 
+def test_ele_pergunta_quando_chutar_daria_errado_e_so_ai():
+    assert "não chute" in SYSTEM_PROMPT and "uma pergunta curta" in SYSTEM_PROMPT
+    assert "Se deu pra entender, responda direto" in SYSTEM_PROMPT
+
+
 def test_a_regra_de_nao_fingir_acao_continua():
     assert "NUNCA diga que fez algo sem ter chamado a ferramenta" in SYSTEM_PROMPT
 
@@ -41,8 +46,9 @@ async def test_a_conversa_passa_pelo_session_e_junta_as_frases():
             yield Delta(text="Oi, gente! ")
             yield Delta(text="Tudo bem com vocês?")
 
-    respostas = await conversar(["manda um oi", "de novo"], {"llm": LLM()})
-    assert respostas == ["Oi, gente! Tudo bem com vocês?"] * 2
+    socket = await conversar(["manda um oi", "de novo"], {"llm": LLM()})
+    assert len(socket.esperas) == 2
+    assert socket.respostas == ["Oi, gente! Tudo bem com vocês?"] * 2
 
 
 def test_todo_roteiro_tem_frase_e_regra_completa():

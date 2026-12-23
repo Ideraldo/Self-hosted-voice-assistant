@@ -181,6 +181,7 @@ bool voz_tocar(voz_t *v, volatile bool *parar)
     int pos = w.dados, faltas = 0, folga = FOLGA_MS;
     juntar(v, pos, por_segundo, folga, parar);
     if (!som_tocar_inicio(w.taxa, w.canais)) return false;
+    nuvem_primeiro_som();
 
     while (!*parar) {
         // `fim` antes de `recebido`: na ordem inversa o ultimo pedaco se perderia.

@@ -43,6 +43,8 @@ class Delta:
     #: histórico: é por ele que a API reconhece a própria chamada. Quem não
     #: fornece (o Ollama, até pouco tempo) deixa `None` e a sessão gera um.
     tool_call_id: str | None = None
+    #: O que o pedido custou, em números, quando o provedor conta. Não é fala.
+    uso: dict[str, int] | None = None
 
 
 class LLMProvider(Protocol):

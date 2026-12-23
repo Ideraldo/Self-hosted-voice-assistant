@@ -228,6 +228,9 @@ static bool ouvir(bool pelo_nome)
     s_gravando = true;
     gravacao_t g = som_gravar(s_pcm, s_capacidade, &amostras, &s_parar_gravacao, pelo_nome ? &s_fundo : NULL);
     s_gravando = false;
+    // A espera comeca na ultima palavra, e nao quando o detector se convence.
+    nuvem_fim_da_fala(g == GRAVACAO_COM_FALA
+                      ? esp_timer_get_time() - (s_parar_gravacao ? 0 : FALA_SILENCIO_MS * 1000LL) : 0);
 
     if (g != GRAVACAO_COM_FALA) {
         if (g == GRAVACAO_FALHOU) rosto_confuso();
@@ -253,7 +256,7 @@ static bool ouvir(bool pelo_nome)
         rosto_confuso();
     }
     free(texto);
-    if (!enviado) rosto_estado(ROSTO_PARADO);
+    if (!enviado) { nuvem_fim_da_fala(0); rosto_estado(ROSTO_PARADO); }
     return enviado;
 }
 
@@ -362,6 +365,7 @@ void assistente_rodar(const ajustes_t *ajustes)
         case NUVEM_ESTADO:
             if (!e.nuvem.parado) break;
             em_turno = false;
+            nuvem_fim_da_fala(0);
             if (e.nuvem.espera_resposta && !s_calado) {
                 // O gateway fez uma pergunta: reabre o microfone sem toque.
                 falou = false;

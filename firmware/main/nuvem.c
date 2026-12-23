@@ -196,6 +196,10 @@ bool nuvem_enviar_frase(const char *texto)
 static esp_http_client_handle_t s_http;
 static int64_t s_ultimo_uso;
 static atomic_int s_falhas, s_cortadas, s_refeitos;
+// A espera que a pessoa sente: do fim da fala ao primeiro som. So existe aqui; o
+// servidor ve os pedacos dela. Vai no pedido seguinte, uma vez.
+static int64_t s_fim_da_fala;   // so a tarefa do assistente mexe
+static atomic_int s_espera_ms;
 
 #define PARADA_MS 3000          // sem nenhum byte por isto: refaz o pedido
 #define TENTATIVAS 4
@@ -204,6 +208,20 @@ void nuvem_anotar_voz(int falhas, bool cortada)
 {
     atomic_fetch_add(&s_falhas, falhas);
     if (cortada) atomic_fetch_add(&s_cortadas, 1);
+}
+
+void nuvem_fim_da_fala(int64_t quando)
+{
+    s_fim_da_fala = quando;
+}
+
+void nuvem_primeiro_som(void)
+{
+    if (!s_fim_da_fala) return;   // segunda frase, ou um lembrete
+    int ms = (int)((esp_timer_get_time() - s_fim_da_fala) / 1000);
+    s_fim_da_fala = 0;
+    atomic_store(&s_espera_ms, ms);
+    rosto_depurar("respondi em %.1fs", ms / 1000.0);
 }
 
 static void desligar(void)
@@ -231,7 +249,7 @@ static bool escrever(const void *dados, size_t tamanho)
 static int pedir(const char *caminho, const char *tipo, const void *corpo, size_t tamanho,
                  int espera_ms, int *status)
 {
-    char url[160], estado[96];
+    char url[160], estado[128];
     snprintf(url, sizeof(url), "https://%s%s", s_ajustes.host, caminho);
     if (!s_http) {
         esp_http_client_config_t cfg = {
@@ -249,6 +267,9 @@ static int pedir(const char *caminho, const char *tipo, const void *corpo, size_
     snprintf(estado, sizeof(estado), "wifi=%ddBm ram=%uk falhas=%d cortadas=%d refeitos=%d", sinal,
              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) / 1024),
              atomic_load(&s_falhas), atomic_load(&s_cortadas), atomic_load(&s_refeitos));
+    // O /health nao anota: qualquer um pode chama-lo.
+    int espera = tamanho ? atomic_exchange(&s_espera_ms, 0) : 0;
+    if (espera > 0) snprintf(estado + strlen(estado), sizeof(estado) - strlen(estado), " espera=%d", espera);
     esp_http_client_set_url(s_http, url);
     esp_http_client_set_method(s_http, tamanho ? HTTP_METHOD_POST : HTTP_METHOD_GET);
     esp_http_client_set_header(s_http, "X-Caixinha", estado);

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
+from contextlib import asynccontextmanager
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,6 +29,7 @@ from gateway.llm.base import LLMProvider  # noqa: E402
 from gateway.llm.fallback import FallbackProvider  # noqa: E402
 from gateway.llm.ollama import OllamaProvider  # noqa: E402
 from gateway.llm.openai_compat import OpenAICompatProvider  # noqa: E402
+from gateway.metricas import metricas  # noqa: E402
 from gateway.stt.ouvido import AUDIO_MAX, OuvidoDoServidor, OuvidoIndisponivel  # noqa: E402
 from gateway.tts.voz import VozDoServidor, VozIndisponivel, comprimir  # noqa: E402
 from gateway.tools import (  # noqa: E402
@@ -50,7 +53,33 @@ checar_token(
     os.getenv("GATEWAY_REQUIRE_STRONG_TOKEN", "0").strip().lower() in ("1", "true", "on", "yes"),
 )
 
-app = FastAPI(title="Ideraldinho gateway")
+#: Tarefas soltas. O asyncio só guarda referência fraca, e tarefa sem dono some.
+_soltas: set[asyncio.Task] = set()
+
+
+def _soltar(coro) -> None:
+    tarefa = asyncio.create_task(coro)
+    _soltas.add(tarefa)
+    tarefa.add_done_callback(_soltas.discard)
+
+
+async def _preparar_modelos() -> None:
+    # Um depois do outro: na VPS de um núcleo, juntos os dois demoram mais. O
+    # ouvido primeiro, porque é o primeiro que a próxima fala usa.
+    for modelo in (ouvido, voz):
+        if modelo is not None:
+            await modelo.preparar()
+
+
+@asynccontextmanager
+async def _subida(_: FastAPI):
+    """Carrega ouvido e voz em segundo plano: quem pagava era a primeira fala."""
+    metricas.ligar()
+    _soltar(_preparar_modelos())
+    yield
+
+
+app = FastAPI(title="Ideraldinho gateway", lifespan=_subida)
 
 WEB = Path(__file__).parent / "web"
 
@@ -66,6 +95,16 @@ def descrever_llm(c: LLMConfig) -> str:
         return f"ollama:{c.model}"
     padrao = ANTHROPIC_URL if c.provider == "anthropic" else ""
     return f"{c.provider}:{c.model}@{urlsplit(c.base_url or padrao).hostname}"
+
+
+def _esforco(c: LLMConfig) -> str | None:
+    """Quanto o Claude raciocina antes de falar, se o `.env` não disser.
+
+    O Haiku 5.5 raciocina por padrão, no nível médio, e raciocínio é silêncio
+    (D20). `low` é o que a documentação recomenda para conversa e ferramenta
+    curta. Só para ele: modelo mais velho recusa o campo.
+    """
+    return c.reasoning_effort or ("low" if "haiku-5" in c.model else None)
 
 
 def _um_llm(c: LLMConfig) -> LLMProvider:
@@ -96,7 +135,7 @@ def _um_llm(c: LLMConfig) -> LLMProvider:
             api_key=c.api_key,
             base_url=c.base_url,
             timeout=config.llm_timeout,
-            effort=c.reasoning_effort,
+            effort=_esforco(c),
             temperature=c.temperature,
             extra_body=c.extra_body,
         )
@@ -300,7 +339,9 @@ def _exigir_token(recebido: str) -> None:
 
 
 @app.post("/stt", include_in_schema=False)
-async def ouvir(request: Request, x_device_token: str = Header(default="")) -> dict[str, str]:
+async def ouvir(
+    request: Request, x_device_token: str = Header(default=""), x_caixinha: str = Header(default="")
+) -> dict[str, str]:
     """A fala gravada vira texto. O corpo do pedido e o arquivo de audio.
 
     Devolve {"text": ""} quando nao havia fala: silencio nao e erro.
@@ -311,9 +352,17 @@ async def ouvir(request: Request, x_device_token: str = Header(default="")) -> d
     # O tamanho e conferido antes de ler: um corpo enorme nao chega a memoria.
     if int(request.headers.get("content-length") or 0) > AUDIO_MAX:
         raise HTTPException(status_code=413, detail="audio grande demais")
+    metricas.caixinha(x_caixinha)
+    # Enquanto o ouvido trabalha, o modelo já acorda.
+    aquecer = getattr(llm, "aquecer", None)
+    if aquecer is not None:
+        _soltar(aquecer())
     audio = await request.body()
+    inicio = time.perf_counter()
     try:
-        return {"text": await ouvido.texto(audio)}
+        texto = await ouvido.texto(audio)
+        metricas.ouviu(texto, stt_ms=round((time.perf_counter() - inicio) * 1000), **ouvido.ultima)
+        return {"text": texto}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except OuvidoIndisponivel as exc:
@@ -328,6 +377,7 @@ class Fala(BaseModel):
 
 def _anotar_caixinha(estado: str) -> None:
     """Sinal do Wi-Fi, memoria e falhas, que a caixinha conta em cada pedido."""
+    metricas.caixinha(estado)
     if estado:
         logging.info("caixinha: %s", "".join(c for c in estado[:120] if c.isprintable()))
 
@@ -346,10 +396,12 @@ async def falar(
     _anotar_caixinha(x_caixinha)
     if voz is None:
         raise HTTPException(status_code=503, detail="voz do servidor desligada")
+    inicio = time.perf_counter()
     try:
         audio = await voz.wav(fala.text)
         if fala.formato == "adpcm":
             audio = await asyncio.to_thread(comprimir, audio)
+        metricas.sintetizou(fala.text, (time.perf_counter() - inicio) * 1000)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except VozIndisponivel as exc:
