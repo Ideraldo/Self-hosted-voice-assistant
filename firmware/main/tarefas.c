@@ -5,6 +5,7 @@
 #include "agenda.h"
 #include "assistente.h"
 #include "atualizar.h"
+#include "esp_heap_caps.h"
 #include "esp_netif_sntp.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -14,7 +15,8 @@
 
 #define RELOGIO_CERTO 1700000000   // antes disso o relogio ainda e o de fabrica
 
-static agenda_t s_agenda;
+static agenda_t *s_agenda;        // na PSRAM
+static bool s_mudou;              // quem grava e a tarefa da agenda: a da rede tem pilha curta
 static SemaphoreHandle_t s_trava;
 
 static void guardar(void)
@@ -22,7 +24,7 @@ static void guardar(void)
     nvs_handle_t h;
     esp_err_t e = nvs_open("agenda", NVS_READWRITE, &h);
     if (e == ESP_OK) {
-        e = nvs_set_blob(h, "itens", &s_agenda, offsetof(agenda_t, itens) + s_agenda.n * sizeof(agenda_item_t));
+        e = nvs_set_blob(h, "itens", s_agenda, offsetof(agenda_t, itens) + s_agenda->n * sizeof(agenda_item_t));
         if (e == ESP_OK) e = nvs_commit(h);
         nvs_close(h);
     }
@@ -32,12 +34,12 @@ static void guardar(void)
 static void recuperar(void)
 {
     nvs_handle_t h;
-    size_t n = sizeof(s_agenda);
+    size_t n = sizeof(*s_agenda);
     if (nvs_open("agenda", NVS_READONLY, &h) != ESP_OK) return;
-    bool ok = nvs_get_blob(h, "itens", &s_agenda, &n) == ESP_OK && agenda_valida(&s_agenda)
-           && n == offsetof(agenda_t, itens) + s_agenda.n * sizeof(agenda_item_t);
+    bool ok = nvs_get_blob(h, "itens", s_agenda, &n) == ESP_OK && agenda_valida(s_agenda)
+           && n == offsetof(agenda_t, itens) + s_agenda->n * sizeof(agenda_item_t);
     nvs_close(h);
-    if (!ok) memset(&s_agenda, 0, sizeof(s_agenda));
+    if (!ok) memset(s_agenda, 0, sizeof(*s_agenda));
 }
 
 static void vigiar(void *arg)
@@ -50,9 +52,10 @@ static void vigiar(void *arg)
         if (agora < RELOGIO_CERTO) continue;
         agenda_item_t item;
         xSemaphoreTake(s_trava, portMAX_DELAY);
-        int antes = s_agenda.n;
-        bool venceu = agenda_vencido(&s_agenda, agora, &item);
-        if (venceu || s_agenda.n != antes) guardar();
+        int antes = s_agenda->n;
+        bool venceu = agenda_vencido(s_agenda, agora, &item);
+        if (venceu || s_mudou || s_agenda->n != antes) guardar();
+        s_mudou = false;
         xSemaphoreGive(s_trava);
         if (venceu) assistente_vencido(&item);
     }
@@ -63,12 +66,13 @@ void tarefas_iniciar(void)
     setenv("TZ", "<-03>3", 1);   // Brasilia, sem horario de verao desde 2019
     tzset();
     s_trava = xSemaphoreCreateMutex();
-    assert(s_trava);
+    s_agenda = heap_caps_calloc(1, sizeof(*s_agenda), MALLOC_CAP_SPIRAM);
+    assert(s_trava && s_agenda);
     recuperar();
     const esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(
         2, ESP_SNTP_SERVER_LIST("a.st1.ntp.br", "pool.ntp.org"));
     esp_netif_sntp_init(&cfg);
-    if (xTaskCreate(vigiar, "agenda", 5120, NULL, 5, NULL) != pdPASS) rosto_depurar("sem memoria para os alarmes");
+    if (xTaskCreate(vigiar, "agenda", 4096, NULL, 5, NULL) != pdPASS) rosto_depurar("sem memoria para os alarmes");
 }
 
 static int numero(const cJSON *args, const char *nome, int padrao)
@@ -114,16 +118,16 @@ bool tarefas_executar(const char *nome, const cJSON *args, char *frase, size_t t
     const char *assunto = texto(args, "texto");
 
     xSemaphoreTake(s_trava, portMAX_DELAY);
-    if (criar_t) agenda_timer(&s_agenda, agora, segundos, frase, tam);
-    else if (criar_a) agenda_marcar(&s_agenda, agora, AG_ALARME, hora, minuto, dia, repetir, NULL, frase, tam);
+    if (criar_t) agenda_timer(s_agenda, agora, segundos, frase, tam);
+    else if (criar_a) agenda_marcar(s_agenda, agora, AG_ALARME, hora, minuto, dia, repetir, NULL, frase, tam);
     else if (criar_l && !assunto) { strlcpy(frase, "Te lembrar de quê?", tam); *pergunta = true; }
-    else if (criar_l && segundos > 0) agenda_lembrar_em(&s_agenda, agora, segundos, assunto, frase, tam);
+    else if (criar_l && segundos > 0) agenda_lembrar_em(s_agenda, agora, segundos, assunto, frase, tam);
     else if (criar_l && hora < 0) { strlcpy(frase, "Que horas eu te lembro?", tam); *pergunta = true; }
-    else if (criar_l) agenda_marcar(&s_agenda, agora, AG_LEMBRETE, hora, minuto, dia, repetir, assunto, frase, tam);
-    else if (listar) agenda_listar(&s_agenda, agora, frase, tam);
-    else *pergunta = agenda_cancelar(&s_agenda, agora, qual(texto(args, "alvo"), TIPOS, 4, 0), hora, minuto, assunto,
+    else if (criar_l) agenda_marcar(s_agenda, agora, AG_LEMBRETE, hora, minuto, dia, repetir, assunto, frase, tam);
+    else if (listar) agenda_listar(s_agenda, agora, frase, tam);
+    else *pergunta = agenda_cancelar(s_agenda, agora, qual(texto(args, "alvo"), TIPOS, 4, 0), hora, minuto, assunto,
                                      cJSON_IsTrue(cJSON_GetObjectItem(args, "todos")), frase, tam);
-    if (!listar) guardar();
+    if (!listar) s_mudou = true;
     xSemaphoreGive(s_trava);
     return true;
 }
