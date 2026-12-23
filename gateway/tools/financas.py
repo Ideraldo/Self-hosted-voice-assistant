@@ -52,7 +52,7 @@ FINANCAS_TOOLS: list[Tool] = [
             "quanto ainda pode gastar, projecao ate o fim do mes, vale-refeicao e "
             "outras fontes, metas por categoria e investimentos. Use para 'quanto eu "
             "ainda posso gastar', 'como estao minhas financas', 'to dentro do "
-            "orcamento', 'quanto guardei'. So consulta: nao lanca nem apaga nada."
+            "orcamento', 'quanto guardei'. So consulta."
         ),
         parameters={
             "type": "object",
@@ -68,7 +68,7 @@ FINANCAS_TOOLS: list[Tool] = [
             "categoria ou lugar. Use para 'quanto gastei com mercado', 'quanto foi de "
             "Uber mes passado', 'o que comprei ontem', 'qual meu maior gasto', 'em que "
             "eu mais gasto'. O total ja vem somado: nunca some por conta propria. So "
-            "consulta: nao lanca nem apaga nada."
+            "consulta."
         ),
         parameters={
             "type": "object",

@@ -1,5 +1,6 @@
 #include "wav.h"
 #include <string.h>
+#include "adpcm.h"
 
 static uint32_t u32(const uint8_t *p)
 {
@@ -22,7 +23,11 @@ bool wav_ler(const uint8_t *b, int n, wav_t *w)
             w->canais = f[2] | f[3] << 8;
             w->taxa = (int)u32(f + 4);
             int bits = f[14] | f[15] << 8;
-            if (bits != 16 || w->canais < 1 || w->canais > 2 || w->taxa < 8000 || w->taxa > 48000) return false;
+            bool adpcm = (f[0] | f[1] << 8) == 0x11;
+            w->bloco = adpcm ? f[12] | f[13] << 8 : 0;
+            if (adpcm && (bits != 4 || w->canais != 1 || w->bloco < 32 || w->bloco > ADPCM_BLOCO_MAX)) return false;
+            if (!adpcm && bits != 16) return false;
+            if (w->canais < 1 || w->canais > 2 || w->taxa < 8000 || w->taxa > 48000) return false;
             formato = true;
         }
         i += 8 + tam + (tam & 1);

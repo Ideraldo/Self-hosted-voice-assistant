@@ -641,22 +641,29 @@ void rosto_aviso(const char *formato, ...)
     va_end(args);
 }
 
+static void sem_acento(char *s, bool uma_linha);
+
 void rosto_por_cima(const char *texto)
 {
+    char limpo[200];
+    if (texto) {
+        snprintf(limpo, sizeof(limpo), "%s", texto);
+        sem_acento(limpo, false);
+    }
     tela_travar();
-    mostrar(texto ? texto : s_aviso);
+    mostrar(texto ? limpo : s_aviso);
     tela_soltar();
 }
 
 // A fonte da tela so tem ASCII: "amanhã" vira "amanha", e o resto vira "?".
-static void sem_acento(char *s)
+static void sem_acento(char *s, bool uma_linha)
 {
     static const char tabela[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy";
     unsigned char *o = (unsigned char *)s;
     for (unsigned char *p = (unsigned char *)s; *p; p++) {
         if (*p == 0xC3 && p[1] >= 0x80 && p[1] < 0xC0) *o++ = tabela[*++p - 0x80];
         else if (*p >= 0xC0) *o++ = '?';
-        else if (*p < 0x80) *o++ = *p == '\n' ? ' ' : *p;
+        else if (*p < 0x80) *o++ = *p == '\n' && uma_linha ? ' ' : *p;
     }
     *o = '\0';
 }
@@ -666,7 +673,7 @@ static void linha_de_debug(bool viva, const char *formato, va_list args)
     char texto[200];
     vsnprintf(texto, sizeof(texto), formato, args);
     ESP_LOGI("debug", "%s", texto);
-    sem_acento(texto);
+    sem_acento(texto, true);
 
     tela_travar();
     if (!s_ultima_viva) memmove(s_linhas[0], s_linhas[1], sizeof(s_linhas) - sizeof(s_linhas[0]));

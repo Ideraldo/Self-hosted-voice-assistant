@@ -23,7 +23,7 @@ pytestmark = pytest.mark.skipif(CC is None, reason="sem compilador C")
 
 
 class Wav(ctypes.Structure):
-    _fields_ = [("taxa", ctypes.c_int), ("canais", ctypes.c_int), ("dados", ctypes.c_int)]
+    _fields_ = [("taxa", ctypes.c_int), ("canais", ctypes.c_int), ("dados", ctypes.c_int), ("bloco", ctypes.c_int)]
 
 
 @pytest.fixture(scope="module")
@@ -53,6 +53,15 @@ def do_gateway(taxa=22050, canais=1, largura=2) -> bytes:
 
 def test_le_o_wav_do_gateway(lib):
     assert ler(lib, do_gateway()) == (22050, 1, 44)
+
+
+def test_adpcm_diz_o_tamanho_do_bloco(lib):
+    fmt = struct.pack("<HHIIHHHH", 0x11, 1, 22050, 11100, 512, 4, 2, 1017)
+    wav = b"RIFF" + struct.pack("<I", 0) + b"WAVEfmt " + struct.pack("<I", 20) + fmt
+    wav += b"data" + struct.pack("<I", 512) + bytes(512)
+    w = Wav()
+    assert lib.wav_ler(wav, len(wav), ctypes.byref(w))
+    assert (w.taxa, w.canais, w.dados, w.bloco) == (22050, 1, 48, 512)
 
 
 def test_cabecalho_pela_metade_espera_o_resto(lib):

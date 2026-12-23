@@ -120,6 +120,8 @@ O que notar:
 | search | `gateway/tools/search.py` | `buscar_na_internet`, DuckDuckGo, Brave, leitor de página |
 | Cliente MCP | `gateway/tools/mcp_client.py`, `financas_auth.py` | transporte MCP e autorização OAuth do app de finanças |
 | Finanças | `gateway/tools/financas.py` | perguntas ao Rui Finance, só leitura; período, filtro e soma são do código |
+| Lançar gasto | `gateway/tools/lancar.py` | o modelo propõe; leitura de volta, "sim" e escrita são do código |
+| Na placa | `gateway/tools/caixinha_tools.py`, `firmware/main/tarefas.c` | timer, alarme, lembrete e atualização por Wi-Fi |
 | Dinheiro falado | `gateway/tools/dinheiro.py` | valor, data e confirmação por extenso, só funções puras; ainda não ligado à Session |
 | Tempos do turno | `gateway/timing.py` | marca e loga cada etapa |
 | Contrato | `common/messages.py`, `common/serialization.py` | os tipos de mensagem e o JSON |

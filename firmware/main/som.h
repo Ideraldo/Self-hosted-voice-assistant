@@ -34,4 +34,9 @@ bool som_tocar_inicio(int taxa, int canais);
 void som_tocar(const int16_t *pcm, size_t amostras);  // intercalado, se estereo
 void som_tocar_fim(void);
 void som_bipe(void);
+// Uma rodada do alarme, ~1,5 s. `forca` 0 a 1; o volume geral e ignorado se estiver
+// baixo demais para acordar alguem.
+void som_alarme(float forca, volatile bool *parar);
+// Um toque so, para o lembrete.
+void som_aviso(void);
 int som_volume_mudar(int passo);  // devolve o volume novo, de 10 a 100

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -26,12 +28,13 @@ from gateway.llm.fallback import FallbackProvider  # noqa: E402
 from gateway.llm.ollama import OllamaProvider  # noqa: E402
 from gateway.llm.openai_compat import OpenAICompatProvider  # noqa: E402
 from gateway.stt.ouvido import AUDIO_MAX, OuvidoDoServidor, OuvidoIndisponivel  # noqa: E402
-from gateway.tts.voz import VozDoServidor, VozIndisponivel  # noqa: E402
+from gateway.tts.voz import VozDoServidor, VozIndisponivel, comprimir  # noqa: E402
 from gateway.tools import (  # noqa: E402
     Brave,
     DuckDuckGo,
     Clima,
     Financas,
+    Lancador,
     Leitor,
     SearchProvider,
     SpotifyClient,
@@ -183,9 +186,13 @@ def build_clima() -> Clima | None:
     return Clima(cidade_padrao=cidade, pais=config.weather_country.upper())
 
 
+# Um cliente so para perguntar e lancar: o token gira, e dois donos brigariam.
+mcp_financas = build_mcp_client(config.financas_mcp_url.strip(), config.financas_token_path)
+
+
 def build_financas() -> Financas | None:
     """As perguntas ao Rui Finance, ou None sem endereco ou sem autorizacao."""
-    mcp = build_mcp_client(config.financas_mcp_url.strip(), config.financas_token_path)
+    mcp = mcp_financas
     if mcp is None:
         if config.financas_mcp_url.strip():
             logging.warning(
@@ -194,8 +201,21 @@ def build_financas() -> Financas | None:
         else:
             logging.info("financas: sem FINANCAS_MCP_URL; desligadas")
         return None
-    logging.info("financas: perguntas ligadas (so leitura)")
+    logging.info("financas: ligadas")
     return Financas(mcp, config.timezone)
+
+
+def novo_lancador() -> Lancador | None:
+    """Um por conexao: o "sim" vale para a pergunta feita naquele aparelho."""
+    if mcp_financas is None or config.financas_limite <= 0:
+        return None
+    return Lancador(
+        mcp_financas,
+        Path(config.financas_token_path).with_name("gastos_por_voz.jsonl"),
+        fuso=config.timezone,
+        metodo_padrao=config.financas_metodo_padrao,
+        limite=Decimal(str(config.financas_limite)),
+    )
 
 
 def build_leitor() -> Leitor | None:
@@ -303,10 +323,19 @@ async def ouvir(request: Request, x_device_token: str = Header(default="")) -> d
 
 class Fala(BaseModel):
     text: str
+    formato: str = "wav"  # "adpcm" e o que a caixinha pede
+
+
+def _anotar_caixinha(estado: str) -> None:
+    """Sinal do Wi-Fi, memoria e falhas, que a caixinha conta em cada pedido."""
+    if estado:
+        logging.info("caixinha: %s", "".join(c for c in estado[:120] if c.isprintable()))
 
 
 @app.post("/tts", include_in_schema=False)
-async def falar(fala: Fala, x_device_token: str = Header(default="")) -> Response:
+async def falar(
+    fala: Fala, x_device_token: str = Header(default=""), x_caixinha: str = Header(default="")
+) -> Response:
     """Uma frase em WAV, para o cliente web tocar.
 
     O token vai no cabecalho, e nao na URL: URL acaba em log de proxy e em
@@ -314,10 +343,13 @@ async def falar(fala: Fala, x_device_token: str = Header(default="")) -> Respons
     pode conversar pode ouvir a resposta.
     """
     _exigir_token(x_device_token)
+    _anotar_caixinha(x_caixinha)
     if voz is None:
         raise HTTPException(status_code=503, detail="voz do servidor desligada")
     try:
         audio = await voz.wav(fala.text)
+        if fala.formato == "adpcm":
+            audio = await asyncio.to_thread(comprimir, audio)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except VozIndisponivel as exc:
@@ -337,6 +369,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         leitor=leitor,
         clima=clima,
         financas=financas,
+        lancador=novo_lancador(),
         fuso=config.timezone,
         reabrir_em_pergunta=config.reabrir_em_pergunta,
         # Com reserva, quem tenta de novo é o `FallbackProvider`, no outro

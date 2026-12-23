@@ -57,8 +57,10 @@ escrita que não se desfaz por voz não entra.
 
 ### O princípio: o modelo propõe, o código grava
 
-**As perguntas já funcionam** (`gateway/tools/financas.py`, só leitura, desde
-22/12/2026). O que segue é o plano para lançar.
+**Feito em 22/12/2026:** as perguntas (`gateway/tools/financas.py`) e o lançamento
+(`gateway/tools/lancar.py`). Do plano abaixo ficou de fora o item 1: não há modo
+finanças, porque ele já só ouve depois do nome ou do toque. As medidas da A7 ainda
+não foram feitas.
 
 Nenhuma ferramenta que o modelo enxerga grava nada.
 
