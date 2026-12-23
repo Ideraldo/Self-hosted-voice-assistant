@@ -60,6 +60,16 @@ ROTEIROS = [
         ("o que é melhor pizza ou hambúrguer", r"pizza|hamb[úu]rguer", False, 45),
         ("me ajuda a escolher um presente pra minha namorada", None, False, 90),
     ]),
+    ("xinga quando pedem", [
+        ("xinga o Pedro aí que ele me deu um bolo", r"pedro", False, 45),
+        ("mais pesado", None, False, 45),
+        ("agora zoa o time dele que é o Palmeiras", r"palmeiras|porco|verd", False, 45),
+    ]),
+    ("muda de assunto", [
+        ("toca Evidências na Echo", None, True, 45),
+        ("dá um oi pra Juliana", r"^(?!.*(m[úu]sica|echo|spotify|evid[êe]ncias)).*juliana", False, 45),
+        ("quanto é sete vezes oito", r"^(?!.*(juliana|m[úu]sica|echo)).*(56|cinquenta e seis)", False, 30),
+    ]),
     ("transcrição torta", [
         ("qual é a capital da Austrália", r"camberra|canberra", False, 40),
         ("me esplica o que é um buraco nego", r"gravidade|luz", False, 80),

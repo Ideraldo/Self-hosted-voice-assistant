@@ -372,6 +372,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         lancador=novo_lancador(),
         fuso=config.timezone,
         reabrir_em_pergunta=config.reabrir_em_pergunta,
+        conversa_expira_s=config.conversa_expira_s,
         # Com reserva, quem tenta de novo é o `FallbackProvider`, no outro
         # provedor; repetir a fila inteira aqui pagaria as duas esperas em dobro.
         llm_retries=config.llm_retries if config.llm_fallback is None else 0,
