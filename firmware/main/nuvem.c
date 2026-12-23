@@ -8,11 +8,14 @@
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
+#include "esp_log.h"
+#include "esp_system.h"
 #include "esp_websocket_client.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "rosto.h"
 #include "som.h"
 #include "tarefas.h"
@@ -21,7 +24,8 @@ static ajustes_t s_ajustes;
 static nuvem_ao_evento_t s_ao_evento;
 static esp_websocket_client_handle_t s_ws;
 static bool s_aceito;
-static char s_mensagem[4096];
+#define MENSAGEM_MAX 4096
+static char *s_mensagem;          // na PSRAM: a RAM interna e curta
 static SemaphoreHandle_t s_vez;   // um pedido HTTP por vez
 
 // ---------- a conversa: /ws ----------
@@ -81,10 +85,11 @@ static void receber(const char *texto)
             if (e.texto) s_ao_evento(&e);
         }
     } else if (strcmp(tipo, "tool_call") == 0) {
-        static char frase[700];   // so esta tarefa usa; a pilha dela e curta
+        enum { FRASE_MAX = 700 };
+        char *frase = heap_caps_calloc(1, FRASE_MAX, MALLOC_CAP_SPIRAM);
         const char *nome = cJSON_GetStringValue(cJSON_GetObjectItem(m, "name"));
         bool pergunta = false;
-        bool ok = nome && tarefas_executar(nome, cJSON_GetObjectItem(m, "args"), frase, sizeof(frase), &pergunta);
+        bool ok = nome && frase && tarefas_executar(nome, cJSON_GetObjectItem(m, "args"), frase, FRASE_MAX, &pergunta);
         rosto_depurar("%s: %s", nome ? nome : "?", ok ? frase : "nao conheco");
         cJSON *r = cJSON_CreateObject();
         cJSON_AddStringToObject(r, "type", "tool_result");
@@ -93,6 +98,7 @@ static void receber(const char *texto)
         cJSON_AddStringToObject(r, ok ? "value" : "error", ok ? frase : "este aparelho nao sabe fazer isso");
         if (pergunta) cJSON_AddBoolToObject(r, "expects_reply", true);
         enviar_json(r);
+        heap_caps_free(frase);
     } else if (strcmp(tipo, "error") == 0) {
         // Erro antes do primeiro `state`: o session_start foi recusado.
         avisar(s_aceito ? NUVEM_ERRO : NUVEM_RECUSOU);
@@ -116,7 +122,7 @@ static void ao_ws(void *arg, esp_event_base_t base, int32_t id, void *dados)
     case WEBSOCKET_EVENT_DATA:
         // 0x1 = texto, 0x0 = continuacao. Uma mensagem pode vir em pedacos.
         if (d->op_code != 0x1 && d->op_code != 0x0) break;
-        if (d->payload_offset + d->data_len >= (int)sizeof(s_mensagem)) break;
+        if (d->payload_offset + d->data_len >= MENSAGEM_MAX) break;
         memcpy(s_mensagem + d->payload_offset, d->data_ptr, d->data_len);
         if (d->payload_offset + d->data_len >= d->payload_len) {
             s_mensagem[d->payload_len] = '\0';
@@ -133,7 +139,8 @@ void nuvem_iniciar(const ajustes_t *ajustes, nuvem_ao_evento_t ao_evento)
     s_ajustes = *ajustes;
     s_ao_evento = ao_evento;
     s_vez = xSemaphoreCreateMutex();
-    assert(s_vez);
+    s_mensagem = heap_caps_malloc(MENSAGEM_MAX, MALLOC_CAP_SPIRAM);
+    assert(s_vez && s_mensagem);
 
     static char uri[160];
     snprintf(uri, sizeof(uri), "wss://%s/ws", s_ajustes.host);
@@ -150,11 +157,20 @@ void nuvem_iniciar(const ajustes_t *ajustes, nuvem_ao_evento_t ao_evento)
         .ping_interval_sec = 15,
         .pingpong_timeout_sec = 20,
         .buffer_size = 2048,
-        .task_stack = 8192,
+        .task_stack = 6144,
     };
     s_ws = esp_websocket_client_init(&cfg);
     esp_websocket_register_events(s_ws, WEBSOCKET_EVENT_ANY, ao_ws, NULL);
-    esp_websocket_client_start(s_ws);
+    esp_err_t e = s_ws ? esp_websocket_client_start(s_ws) : ESP_ERR_NO_MEM;
+    ESP_LOGI("memoria", "interna livre %u, maior pedaco %u; conversa: %s",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT), esp_err_to_name(e));
+    if (e != ESP_OK) {
+        // Calado, ele ficava em "Procurando o gateway" para sempre (22/12/2026).
+        rosto_aviso("Faltou memoria para conectar\n\nReiniciando em 20 s");
+        vTaskDelay(pdMS_TO_TICKS(20000));
+        esp_restart();
+    }
 }
 
 void nuvem_parar(void)

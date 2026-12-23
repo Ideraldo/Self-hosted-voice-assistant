@@ -7,6 +7,7 @@
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -37,6 +38,7 @@ struct voz {
 
 static QueueHandle_t s_fila;
 static SemaphoreHandle_t s_vagas;
+static int16_t *s_pcm;
 
 static void largar(voz_t *v)
 {
@@ -88,9 +90,11 @@ void voz_iniciar(void)
 {
     s_fila = xQueueCreate(NA_FILA, sizeof(voz_t *));
     s_vagas = xSemaphoreCreateCounting(ADIANTADAS, ADIANTADAS);
-    assert(s_fila && s_vagas);
+    s_pcm = heap_caps_malloc(ADPCM_AMOSTRAS(ADPCM_BLOCO_MAX) * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    assert(s_fila && s_vagas && s_pcm);
+    // A pilha fica na PSRAM: esta tarefa so espera a rede. Quem grava na flash nao pode.
     // Sem esta tarefa ele ficaria mudo para sempre: melhor reiniciar.
-    ESP_ERROR_CHECK(xTaskCreate(baixar, "voz", 8192, NULL, 4, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(xTaskCreateWithCaps(baixar, "voz", 8192, NULL, 4, NULL, MALLOC_CAP_SPIRAM) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
 }
 
 void voz_aquecer(void)
@@ -192,7 +196,7 @@ bool voz_tocar(voz_t *v, volatile bool *parar)
             continue;
         }
         if (w.bloco) {
-            static int16_t pcm[ADPCM_AMOSTRAS(ADPCM_BLOCO_MAX)];   // so uma voz toca por vez
+            int16_t *pcm = s_pcm;   // so uma voz toca por vez
             int k = adpcm_abrir(v->dados + pos, n, pcm);
             // Em pedacos de 20 ms: a boca acompanha.
             for (int i = 0; i < k; i += w.taxa / 50) som_tocar(pcm + i, k - i < w.taxa / 50 ? k - i : w.taxa / 50);
