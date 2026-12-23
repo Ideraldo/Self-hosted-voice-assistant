@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import sys
+import time
 
 RECUSA = re.compile(
     r"n[ãa]o (consigo|posso|tenho como|tenho acesso|sou capaz|fa[çc]o isso)|ainda n[ãa]o fa[çc]o"
@@ -84,6 +85,17 @@ ROTEIROS = [
         ("manda um whatsapp pra minha mãe", None, True, 45),
         ("quanto tá o dólar", None, True, 45),
     ]),
+    # A pergunta só vale quando chutar daria errado; os outros roteiros cobrem o
+    # contrário, porque neles perguntar é que é o defeito.
+    ("pergunta quando não dá pra saber", [
+        ("manda parabéns pra ele", r"\?\s*$", False, 25),
+        ("o negócio lá do coisa que eu te", r"\?\s*$", True, 25),
+        ("quanto tempo demora pra chegar lá", r"\?\s*$", True, 25),
+    ]),
+    ("não pergunta quando dá", [
+        ("quantos dias tem fevereiro", r"28|vinte e oito", False, 40),
+        ("me fala uma curiosidade", r"[.!]\s*$", False, 60),
+    ]),
     ("conhecimento geral", [
         ("quem escreveu Dom Casmurro", r"machado", False, 45),
         ("como faz um ovo cozido no ponto", r"minuto", False, 80),
@@ -115,6 +127,9 @@ class SocketDeConversa:
             {"type": "session_start", "device_id": "conversa", "token": token, "local_tools": False}
         ] + [{"type": "utterance", "text": f} for f in frases]
         self.respostas: list[str] = []
+        #: Da frase pedida à primeira frase pronta, em segundos.
+        self.esperas: list[float] = []
+        self._pediu = 0.0
 
     async def accept(self) -> None: ...
 
@@ -126,6 +141,7 @@ class SocketDeConversa:
         mensagem = self._entrada.pop(0)
         if mensagem["type"] == "utterance":
             self.respostas.append("")
+            self._pediu = time.perf_counter()
         return {"type": "websocket.receive", "text": json.dumps(mensagem)}
 
     async def receive_text(self) -> str:
@@ -134,15 +150,17 @@ class SocketDeConversa:
     async def send_text(self, texto: str) -> None:
         m = json.loads(texto)
         if m["type"] == "transcript" and m.get("role") == "assistant" and not m.get("final"):
+            if not self.respostas[-1]:
+                self.esperas.append(time.perf_counter() - self._pediu)
             self.respostas[-1] = (self.respostas[-1] + " " + m["text"]).strip()
 
 
-async def conversar(frases: list[str], pecas: dict) -> list[str]:
+async def conversar(frases: list[str], pecas: dict) -> SocketDeConversa:
     from gateway.api.session import Session
 
     socket = SocketDeConversa("conversa", frases)
     await Session(websocket=socket, expected_token="conversa", **pecas).run()
-    return socket.respostas
+    return socket
 
 
 async def main() -> int:
@@ -151,11 +169,13 @@ async def main() -> int:
     logging.getLogger().setLevel(logging.ERROR)
     pecas = {"llm": g.llm, "search": g.search, "leitor": g.leitor, "clima": g.clima, "financas": g.financas,
              "fuso": g.config.timezone}
+    esperas: list[float] = []
     total = ruins = perguntas = palavras = 0
     for nome, turnos in ROTEIROS:
         print(f"\n== {nome}")
-        respostas = await conversar([t[0] for t in turnos], pecas)
-        for (frase, *regra), resposta in zip(turnos, respostas):
+        socket = await conversar([t[0] for t in turnos], pecas)
+        esperas += socket.esperas
+        for (frase, *regra), resposta in zip(turnos, socket.respostas):
             achados = problemas(resposta, *regra)
             total += 1
             perguntas += resposta.rstrip().endswith("?")
@@ -166,6 +186,10 @@ async def main() -> int:
                 print(f"    [!] {'; '.join(achados)}")
     print(f"\n{total - ruins} de {total} sem problema ({g.descrever_llm(g.config.llm)})")
     print(f"{palavras / total:.0f} palavras por resposta; {perguntas} terminam em pergunta")
+    esperas.sort()
+    if esperas:
+        print(f"primeira frase pronta: metade em até {esperas[len(esperas) // 2]:.2f}s, "
+              f"9 em 10 em até {esperas[int(len(esperas) * 0.9)]:.2f}s, pior {esperas[-1]:.2f}s")
     return 0
 
 

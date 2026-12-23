@@ -177,6 +177,24 @@ leu ao subir. Foi assim que o `/tts` respondeu 404 no dia em que entrou.
 docker compose --env-file .env -f gateway/docker-compose.prod.yml restart proxy
 ```
 
+## Medir a espera
+
+```bash
+docker compose --env-file .env -f gateway/docker-compose.prod.yml exec gateway python -m gateway.metricas
+```
+
+Mostra onde o tempo de cada resposta foi parar, nos últimos sete dias
+(`--horas 24` olha só o último). As medidas ficam no volume e sobrevivem à
+atualização. São números e nomes de ferramenta; o que foi dito não é guardado.
+
+Para comparar um ajuste do modelo sem mexer no `.env`, a bancada de conversa
+aceita a variável na linha de comando e diz a espera no fim:
+
+```bash
+docker compose --env-file .env -f gateway/docker-compose.prod.yml \
+  exec -T -e LLM_REASONING_EFFORT=medium gateway python - < lab/run_conversa.py
+```
+
 ## O que este deploy ainda não tem
 
 - **Backup do volume `gateway-data`.** Perder o volume é reautorizar o Spotify

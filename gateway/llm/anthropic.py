@@ -26,8 +26,10 @@ prova é a bancada (`lab/run_llm.py`), com chave.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import time
 from typing import Any, AsyncIterator
 
 import httpx
@@ -47,8 +49,18 @@ API_VERSION = "2023-06-01"
 #: decide raciocinar, e os argumentos de uma ferramenta.
 MAX_TOKENS = 2048
 
-#: Marca até onde o prefixo do pedido pode ser reaproveitado entre turnos.
-CACHE = {"type": "ephemeral"}
+#: Marca até onde o prefixo do pedido pode ser reaproveitado entre turnos. Uma
+#: hora, e não os cinco minutos do padrão: quem fala com um aparelho de mesa de
+#: vez em quando encontrava o cache sempre vencido.
+CACHE = {"type": "ephemeral", "ttl": "1h"}
+
+#: Quanto uma conexão parada fica guardada. O padrão do httpx é cinco segundos,
+#: menos que o intervalo entre duas falas: todo turno refazia o TLS. Se o outro
+#: lado fechar antes, o httpx percebe e abre outra.
+CONEXAO_PARADA_S = 600.0
+
+#: Usado há menos que isto, não há o que aquecer.
+QUENTE_S = 45.0
 
 
 def _blocos(message: Message) -> list[dict[str, Any]]:
@@ -130,12 +142,53 @@ class AnthropicProvider:
         self._client = httpx.AsyncClient(
             timeout=timeout,
             transport=transport,
+            limits=httpx.Limits(keepalive_expiry=CONEXAO_PARADA_S),
             headers={
                 "x-api-key": api_key or "",
                 "anthropic-version": API_VERSION,
                 "content-type": "application/json",
             },
         )
+        # O começo do último pedido (ferramentas e sistema), para aquecer com o
+        # mesmo prefixo que o próximo vai usar.
+        self._prefixo: dict[str, Any] | None = None
+        self._usado_em = float("-inf")
+        self._aquece = True
+
+    async def aquecer(
+        self, history: list[Message] | None = None, tools: list[Tool] | None = None
+    ) -> None:
+        """Abre a conexão e guarda o prefixo no cache, sem gerar resposta.
+
+        Chamado quando a pessoa ainda está sendo transcrita: o segundo e pouco
+        do Whisper paga o que o modelo pagaria depois. `max_tokens: 0` é o
+        pedido que a API oferece para isto. Nunca levanta: aquecer é favor.
+        """
+        if history is not None:
+            corpo = self._corpo(history, tools or [])
+            self._prefixo = {k: corpo[k] for k in ("system", "tools") if k in corpo}
+        agora = time.monotonic()
+        if not self._aquece or self._prefixo is None or agora - self._usado_em < QUENTE_S:
+            return
+        self._usado_em = agora
+        corpo = {
+            "model": self._model,
+            **self._opcoes,
+            **self._prefixo,
+            "messages": [{"role": "user", "content": "oi"}],
+            "max_tokens": 0,
+        }
+        try:
+            r = await self._client.post(self._url, json=corpo, timeout=10.0)
+        except (httpx.HTTPError, asyncio.TimeoutError) as exc:
+            log.info("nao consegui aquecer o modelo: %r", exc)
+            return
+        if 400 <= r.status_code < 500 and r.status_code != 429:
+            # Recusa é para sempre: insistir gastaria uma ida por fala.
+            self._aquece = False
+            log.warning("o modelo nao aceita aquecimento: %s", self._sem_chave(r.text[:300]))
+        elif r.status_code < 400:
+            log.info("modelo aquecido em %.0f ms", (time.monotonic() - agora) * 1000)
 
     def _sem_chave(self, texto: str) -> str:
         return texto.replace(self._api_key, "***") if self._api_key else texto
@@ -173,6 +226,10 @@ class AnthropicProvider:
         tools: list[Tool],
     ) -> AsyncIterator[Delta]:
         payload = self._corpo(history, tools)
+        self._prefixo = {k: payload[k] for k in ("system", "tools") if k in payload}
+        self._usado_em = time.monotonic()
+        uso: dict[str, int] = {}
+        pensando_desde = 0.0
 
         # Bloco em andamento por índice: só os `tool_use` interessam aqui.
         chamadas: dict[int, dict[str, Any]] = {}
@@ -202,8 +259,28 @@ class AnthropicProvider:
                         self._sem_chave(f"erro no fluxo: {evento.get('error')}"[:300])
                     )
 
-                if tipo == "content_block_start":
+                if tipo in ("message_start", "message_delta"):
+                    # `message_start` traz a entrada; `message_delta`, o total
+                    # final da saída.
+                    contas = evento.get("usage") or (evento.get("message") or {}).get("usage") or {}
+                    for de, para in (
+                        ("input_tokens", "entrada"),
+                        ("cache_read_input_tokens", "cache_lido"),
+                        ("cache_creation_input_tokens", "cache_escrito"),
+                        ("output_tokens", "saida"),
+                    ):
+                        if contas.get(de) is not None:
+                            uso[para] = contas[de]
+
+                elif tipo == "content_block_stop" and pensando_desde:
+                    ms = round((time.monotonic() - pensando_desde) * 1000)
+                    uso["pensou_ms"] = uso.get("pensou_ms", 0) + max(ms, 1)
+                    pensando_desde = 0.0
+
+                elif tipo == "content_block_start":
                     bloco = evento.get("content_block") or {}
+                    if bloco.get("type") in ("thinking", "redacted_thinking"):
+                        pensando_desde = time.monotonic()
                     if bloco.get("type") == "tool_use":
                         chamadas[evento.get("index", len(chamadas))] = {
                             "id": bloco.get("id"),
@@ -233,6 +310,11 @@ class AnthropicProvider:
         # executa, e meia resposta não se dá por inteira.
         if not terminou:
             raise RuntimeError("o fluxo terminou antes do fim da resposta")
+
+        if "entrada" in uso:
+            # A entrada que conta é a inteira: o cache é parte dela.
+            uso["entrada"] = sum(uso.get(k, 0) for k in ("entrada", "cache_lido", "cache_escrito"))
+            yield Delta(uso=uso)
 
         if not chamadas:
             return

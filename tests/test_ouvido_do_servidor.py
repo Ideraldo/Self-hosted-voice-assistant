@@ -77,6 +77,25 @@ async def test_junta_os_segmentos_e_pede_portugues_com_filtro_de_voz(monkeypatch
     assert modelo.opcoes["initial_prompt"] is None  # sem vocabulario configurado, nada vai
 
 
+async def test_na_duvida_ele_tenta_de_novo_uma_vez_e_nao_cinco(monkeypatch):
+    modelo = WhisperFalso("oi")
+    o, _ = ouvido_falso(monkeypatch, modelo)
+    await o.texto(b"audio")
+    assert modelo.opcoes["temperature"] == (0.0, 0.4) and modelo.opcoes["best_of"] == 1
+    assert o.ultima == {"audio_s": 2.0}
+
+
+async def test_preparar_so_carrega_o_que_ja_esta_em_disco(monkeypatch, tmp_path):
+    o, cargas = ouvido_falso(monkeypatch)
+    await o.preparar()
+    assert cargas == []  # subir o servidor nao dispara download
+    (tmp_path / "modelo").mkdir()
+    o._dir = tmp_path
+    await o.preparar()
+    await o.texto(b"a")
+    assert len(cargas) == 1
+
+
 async def test_o_vocabulario_vai_como_contexto_para_o_modelo(monkeypatch):
     modelo = WhisperFalso("Toca Djavan.")
     o, _ = ouvido_falso(monkeypatch, modelo)

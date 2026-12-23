@@ -114,6 +114,14 @@ class VozDoServidor:
                 wav.writeframes(pedaco.audio_int16_bytes)
         return saida.getvalue()
 
+    async def preparar(self) -> None:
+        """Carrega a voz antes da primeira frase, se ela já estiver em disco."""
+        if (self._dir / f"{self.nome}.onnx").exists():
+            try:
+                await self.wav("Pronto.")
+            except Exception as exc:  # noqa: BLE001 -- quem reclama é a primeira frase
+                log.warning("nao consegui preparar a voz: %s", exc)
+
     async def wav(self, texto: str) -> bytes:
         """O WAV da frase. Levanta `VozIndisponivel` se não houver como."""
         texto = " ".join(texto.split())[:TEXTO_MAX]

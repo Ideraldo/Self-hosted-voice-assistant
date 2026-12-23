@@ -130,7 +130,8 @@ O `anthropic` existe à parte porque o endpoint compatível da Anthropic não te
 cache de prompt e ignora o esforço de raciocínio. No nativo, o prompt de sistema
 e as ferramentas (iguais em todo turno) vão marcados para cache, e
 `LLM_REASONING_EFFORT` vira `output_config.effort`. Bastam `LLM_API_KEY` e
-`LLM_MODEL`; o raciocínio que o modelo devolver nunca vira fala.
+`LLM_MODEL`; o raciocínio que o modelo devolver nunca vira fala. No Haiku 5.5, sem
+nada configurado, o esforço vai como `low` ([D34](decisions.md)).
 
 Para o segundo bastam `LLM_BASE_URL`, `LLM_API_KEY` e `LLM_MODEL`. O cliente é
 `httpx` puro, sem SDK ([D15](decisions.md)). `LLM_REASONING_EFFORT`,

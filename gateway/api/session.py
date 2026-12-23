@@ -32,6 +32,7 @@ from common.messages import (
 from common.serialization import decode, encode
 from gateway.conversation.history import CONVERSA_EXPIRA_S, Conversation
 from gateway.llm.base import LLMProvider
+from gateway.metricas import metricas
 from gateway.timing import Turn
 from gateway.tools import (
     CAIXINHA_TOOL_NAMES,
@@ -296,6 +297,11 @@ class Session:
 
         log.info("session started: %s", message.device_id)
         await self._send(StateMessage(value=State.IDLE))
+        # Depois de uma atualização do servidor, a primeira fala já encontra o
+        # modelo acordado com as ferramentas deste aparelho.
+        aquecer = getattr(self._llm, "aquecer", None)
+        if aquecer is not None:
+            self._aquecendo = asyncio.create_task(aquecer(self._conversation.prompt(), self._tools))
         return True
 
     async def _turn(self) -> None:
@@ -305,6 +311,7 @@ class Session:
             return
 
         turn = Turn()
+        do_ouvido = metricas.do_ouvido(text)
         self._expects_reply = False
         await self._send(StateMessage(value=State.THINKING))
         # Eco do que foi entendido: o rosto mostra a transcrição, e quem lê o log
@@ -372,6 +379,7 @@ class Session:
         perguntou = bool(answer) and (self._expects_reply or self._conversa_segue(answer))
         await self._send(StateMessage(value=State.IDLE, expects_reply=True if perguntou else None))
         turn.report()
+        metricas.gravar(**do_ouvido, **turn.resumo(), perguntou=perguntou)
 
     async def _falar_pronta(self, frase: str) -> str:
         """Fala uma frase que o código redigiu, sem LLM."""
@@ -434,6 +442,7 @@ class Session:
                 spoken = True
             if first_sentence:
                 turn.mark("primeira_frase")
+                metricas.primeira_frase(sentence)
                 first_sentence = False
             # final=False: mais frases vêm em seguida nesta mesma resposta.
             await self._send(Transcript(text=sentence.strip(), role="assistant", final=False))
@@ -482,6 +491,9 @@ class Session:
             chamada: tuple[str, dict, str | None] | None = None
 
             async for delta in stream():
+                if delta.uso:
+                    turn.somar(delta.uso)
+                    continue
                 if delta.tool_name:
                     # Quem executa é decidido abaixo, pelo nome: busca e Spotify
                     # aqui no gateway, o resto no dispositivo (seção 5, regra 3).
@@ -513,6 +525,7 @@ class Session:
                 break
 
             quebrou = False
+            turn.mark(f"pediu:{nome}")
             try:
                 resultado = await self._executar(nome, args)
             except (WebSocketDisconnect, TurnoAbortado):

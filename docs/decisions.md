@@ -1749,3 +1749,36 @@ texto; o áudio vai por pedidos HTTP à parte.
 
 `device/` continua como cliente de desenvolvimento, e é o caminho para quem quiser
 tudo em casa.
+
+---
+
+## D34 — A espera se paga enquanto a pessoa ainda fala
+
+**O problema, em 23/12/2026:** respostas lentas às vezes, e sem como dizer onde.
+O log contava só do texto recebido em diante e sumia a cada atualização.
+
+**O que a leitura do código mostrou.**
+
+- O Haiku 5.5 raciocina por padrão, em esforço médio, e nada aqui dizia o
+  contrário. Agora vai `low`, o nível que a documentação indica para conversa e
+  ferramenta curta. O raciocínio não foi desligado de todo: sem ele o modelo pode
+  deixar de chamar a ferramenta.
+- A conexão com o provedor vencia em cinco segundos e o cache do prompt em cinco
+  minutos. Um aparelho de mesa passa mais tempo que isso calado, então pagava os
+  dois quase sempre. Agora a conexão dura dez minutos e o cache, uma hora, que
+  custa 2x a entrada em vez de 1,25x ao gravar.
+- Ouvido e voz carregavam na primeira fala depois de cada atualização.
+- Na dúvida, o Whisper refazia a transcrição até cinco vezes. Agora, uma.
+
+**A ideia.** Assim que o áudio chega em `/stt`, o gateway aquece o modelo
+(`max_tokens: 0`, sem gerar resposta) enquanto o Whisper trabalha.
+
+**Medidas.** A caixinha mede a espera que a pessoa sente, da última palavra ao
+primeiro som, e o gateway mede os pedaços (`gateway/metricas.py`).
+
+**Ainda não medido:** quanto cada mudança rendeu. São hipóteses tiradas do código e
+da documentação até haver dias de uso no arquivo.
+
+**Deixado de fora:** encurtar o silêncio que encerra a fala (1,1 s) e transcrever
+antes de ele acabar. O primeiro corta quem pensa no meio da frase; o segundo é
+trabalho grande. A medida decide se vale.

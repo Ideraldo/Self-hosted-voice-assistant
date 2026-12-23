@@ -98,6 +98,8 @@ class OuvidoDoServidor:
         # de contexto, e ver a palavra escrita ali o inclina a reconhece-la.
         self._vocabulario = vocabulario.strip() or None
         self._modelo = None
+        #: Duração e certeza da última fala, para as métricas.
+        self.ultima: dict[str, float] = {}
         self._erro: str | None = None
         # Um núcleo só na VPS: uma transcrição por vez.
         self._fila = asyncio.Lock()
@@ -119,11 +121,26 @@ class OuvidoDoServidor:
         except Exception as exc:  # noqa: BLE001 -- rede, nome errado, disco
             raise OuvidoIndisponivel(f"nao consegui carregar o modelo {self.nome}: {exc}") from exc
 
-    def _transcrever(self, audio: bytes) -> str:
+    def _garantir_modelo(self) -> None:
         if self._modelo is None:
             inicio = time.perf_counter()
             self._modelo = self._carregar()
             log.info("modelo %s carregado em %.1fs", self.nome, time.perf_counter() - inicio)
+
+    async def preparar(self) -> None:
+        """Carrega o modelo antes da primeira fala, se ele já estiver em disco."""
+        if self._erro or not self._dir.is_dir() or not any(self._dir.iterdir()):
+            return
+        async with self._fila:
+            try:
+                await asyncio.to_thread(self._garantir_modelo)
+            except OuvidoIndisponivel as exc:
+                self._erro = str(exc)
+                log.warning("ouvido do servidor desligado: %s", exc)
+
+    def _transcrever(self, audio: bytes) -> str:
+        self.ultima = {}
+        self._garantir_modelo()
         inicio = time.perf_counter()
         amostras = decodificar(audio)
         if amostras.size < TAXA // 4:  # menos de um quarto de segundo: nao ha fala
@@ -138,8 +155,19 @@ class OuvidoDoServidor:
             # Sem isto um trecho mal ouvido contamina os seguintes.
             condition_on_previous_text=False,
             initial_prompt=self._vocabulario,
+            # Quando duvida do que ouviu, o Whisper refaz a transcrição: por
+            # padrão até cinco vezes, com cinco candidatos em cada. Num núcleo
+            # só isso são vários segundos, e a quinta não é melhor que a
+            # segunda. Uma segunda chance, e o modelo pergunta se não fez sentido.
+            temperature=(0.0, 0.4),
+            best_of=1,
         )
+        segmentos = list(segmentos)
         texto = limpar(" ".join(s.text.strip() for s in segmentos))
+        self.ultima = {"audio_s": round(info.duration, 1)}
+        certezas = [s.avg_logprob for s in segmentos if hasattr(s, "avg_logprob")]
+        if certezas:
+            self.ultima["certeza"] = round(min(certezas), 2)
         log.info(
             "[%.1fs de audio em %.2fs] %r", info.duration, time.perf_counter() - inicio, texto
         )

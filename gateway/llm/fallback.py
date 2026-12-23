@@ -49,6 +49,12 @@ class FallbackProvider:
         self._descanso = descanso
         self._fora_ate = [0.0] * len(provedores)
 
+    async def aquecer(self, *args: object) -> None:
+        """Só o principal: aquecer o reserva seria pagar por quem não vai falar."""
+        aquecer = getattr(self._provedores[0][1], "aquecer", None)
+        if aquecer is not None:
+            await aquecer(*args)
+
     async def respond(
         self,
         history: list[Message],

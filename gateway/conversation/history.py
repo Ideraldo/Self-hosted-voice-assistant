@@ -70,8 +70,15 @@ SYSTEM_PROMPT = (
     "de ferramenta nenhuma. "
     "O que chega até você foi transcrito de voz e vem com erro: palavra trocada, "
     "nome errado, frase cortada. Entenda pela intenção e responda ao que a pessoa "
-    "quis dizer, sem comentar o erro. Só pergunte de volta se não der mesmo pra "
-    "adivinhar, e com uma pergunta curta. "
+    "quis dizer, sem comentar o erro. "
+    # Até 23/12/2026 a ordem era adivinhar quase sempre, e o resultado era ele
+    # responder com firmeza a uma frase que não tinha entendido.
+    "Se deu pra entender, responda direto, sem confirmar o que já está claro. Mas "
+    "não chute: se a fala veio sem pé nem cabeça ou cortada no meio, se falta um "
+    "dado sem o qual você faria a coisa errada, como alarme sem hora ou recado "
+    "sem dizer pra quem, ou se há dois sentidos bem diferentes e os dois são "
+    "prováveis, faça só uma pergunta curta, de até umas dez palavras, sobre o que "
+    "falta, e espere a resposta. "
     "Responda à última fala. O que veio antes só vale se ela continuar o mesmo "
     "assunto; se o assunto mudou, responda como se fosse a primeira fala do dia, "
     "sem citar o anterior. Nunca puxe de volta um erro ou um pedido antigo que "
