@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1415 754" width="1415" height="754" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="The modules of the desk box firmware and how they connect">
+<defs>
+<marker id="ponta-local" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2328"/></marker>
+<marker id="ponta-rede" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0969da"/></marker>
+<marker id="ponta-mcp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8250df"/></marker>
+</defs>
+<rect x="0.75" y="0.75" width="1413.5" height="752.5" rx="16" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/>
+<rect x="120" y="30" width="880" height="694" rx="14" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5"/><g transform="translate(140,47) scale(0.9166666666666666)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20v2" />
+  <path d="M12 2v2" />
+  <path d="M17 20v2" />
+  <path d="M17 2v2" />
+  <path d="M2 12h2" />
+  <path d="M2 17h2" />
+  <path d="M2 7h2" />
+  <path d="M20 12h2" />
+  <path d="M20 17h2" />
+  <path d="M20 7h2" />
+  <path d="M7 20v2" />
+  <path d="M7 2v2" />
+  <rect x="4" y="4" width="16" height="16" rx="2" />
+  <rect x="8" y="8" width="8" height="8" rx="1" /></g><text x="172" y="57" font-size="16" fill="#1f2328" font-weight="700" text-anchor="start">Desk box · ESP32-S3</text><text x="172" y="75" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">C on ESP-IDF · paths relative to firmware/main/</text>
+<path d="M260,130 L260,112 Q260,104 268,104 L852,104 Q860,104 860,112 L860,130" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<rect x="482.6" y="94" width="154.8" height="20" rx="6" fill="#ffffff"/><text x="560" y="108" font-size="12" fill="#59636e" font-weight="500" text-anchor="middle">or a tap on the screen</text>
+<rect x="140" y="130" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="154" y="147" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(162,155) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3" />
+  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+  <rect x="9" y="2" width="6" height="13" rx="3" /></g><text x="206" y="163" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">Microphones</text><text x="206" y="182" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">som.c</text>
+<rect x="440" y="130" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="454" y="147" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(462,155) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8.5a6.5 6.5 0 1 1 13 0c0 6-6 6-6 10a3.5 3.5 0 1 1-7 0" />
+  <path d="M15 8.5a2.5 2.5 0 0 0-5 0v1a2 2 0 1 1 0 4" /></g><text x="506" y="163" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">“Ideraldinho”</text><text x="506" y="182" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">chamado.c</text>
+<rect x="740" y="130" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="754" y="147" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(762,155) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3" />
+  <path d="M6 6v11" />
+  <path d="M10 3v18" />
+  <path d="M14 8v7" />
+  <path d="M18 5v13" />
+  <path d="M22 10v3" /></g><text x="806" y="163" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">End of speech</text><text x="806" y="182" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">fala.c</text>
+<path d="M380,167 L440,167" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<path d="M680,167 L740,167" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<rect x="440" y="255" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="454" y="272" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(462,280) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10V9" />
+  <path d="M16.472 15a6 6 0 01-8.943 0" />
+  <path d="M9 10V9" />
+  <circle cx="12" cy="12" r="10" /></g><text x="506" y="288" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">Face</text><text x="506" y="307" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">rosto.c · tela.c</text>
+<rect x="740" y="255" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="754" y="272" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(762,280) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="8" x="3" y="3" rx="2" />
+  <path d="M7 11v4a2 2 0 0 0 2 2h4" />
+  <rect width="8" height="8" x="13" y="13" rx="2" /></g><text x="806" y="288" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">Turn loop</text><text x="806" y="307" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">assistente.c</text>
+<path d="M860,204 L860,255" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<path d="M740,292 L680,292" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<text x="710.0" y="284" font-size="12" fill="#59636e" font-weight="500" text-anchor="middle">state</text>
+<rect x="140" y="380" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="154" y="397" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(162,405) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16h.01" />
+  <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+  <path d="M21.946 12.013H2.054" />
+  <path d="M6 16h.01" /></g><text x="206" y="413" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">Flash</text><text x="206" y="432" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">volume · Wi-Fi · schedule</text>
+<rect x="440" y="380" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="454" y="397" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(462,405) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8" />
+  <path d="M12 9v4l2 2" />
+  <path d="M5 3 2 6" />
+  <path d="m22 6-3-3" />
+  <path d="M6.38 18.7 4 21" />
+  <path d="M17.64 18.67 20 21" /></g><text x="506" y="413" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">Timers and alarms</text><text x="506" y="432" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">tarefas.c · agenda.c</text>
+<rect x="740" y="380" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="754" y="397" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(762,405) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5" />
+  <path d="M15 8V2" />
+  <path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z" />
+  <path d="M9 8V2" /></g><text x="806" y="413" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">The way out</text><text x="806" y="432" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">nuvem.c · adpcm.c</text>
+<path d="M440,417 L380,417" fill="none" stroke="#1f2328" stroke-width="1.75" marker-start="url(#ponta-local)" marker-end="url(#ponta-local)"/>
+<path d="M860,329 L860,380" fill="none" stroke="#1f2328" stroke-width="1.75" marker-start="url(#ponta-local)" marker-end="url(#ponta-local)"/>
+<path d="M740,417 L680,417" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<text x="710.0" y="409" font-size="12" fill="#59636e" font-weight="500" text-anchor="middle">tool_call</text>
+<rect x="140" y="505" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="154" y="522" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(162,530) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+  <path d="M16 9a5 5 0 0 1 0 6" />
+  <path d="M19.364 18.364a9 9 0 0 0 0-12.728" /></g><text x="206" y="538" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">Speaker</text><text x="206" y="557" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">som.c</text>
+<rect x="740" y="505" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="754" y="522" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(762,530) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="5" rx="2" ry="2" />
+  <path d="M7 15h4M15 15h2M7 11h2M13 11h4" /></g><text x="806" y="538" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">Reply voice</text><text x="806" y="557" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">voz.c · wav.c</text>
+<path d="M860,454 L860,505" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<path d="M740,550 L380,550" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<path d="M560,454 L560,517 Q560,525 552,525 L380,525" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<text x="572" y="484" font-size="12" fill="#59636e" font-weight="500" text-anchor="start">rings on its own</text>
+<rect x="140" y="630" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="154" y="647" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(162,655) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" /></g><text x="206" y="663" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">Battery and buttons</text><text x="206" y="682" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">energia.c · app_main.c</text>
+<rect x="440" y="630" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="454" y="647" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(462,655) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+  <circle cx="16.5" cy="7.5" r=".5" fill="#1f2328" /></g><text x="506" y="663" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">First setup</text><text x="506" y="682" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">portal.c · rede.c</text>
+<rect x="740" y="630" width="240" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="754" y="647" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(762,655) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+  <path d="M12 7v5l4 2" /></g><text x="806" y="663" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">Self-update</text><text x="806" y="682" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">atualizar.c</text>
+<path d="M980,417 L1170,417" fill="none" stroke="#0969da" stroke-width="2.5" marker-start="url(#ponta-rede)" marker-end="url(#ponta-rede)"/>
+<text x="1085.0" y="374" font-size="12" fill="#0969da" font-weight="500" text-anchor="middle">one HTTPS connection</text><text x="1085.0" y="390" font-size="12" fill="#0969da" font-weight="500" text-anchor="middle">and one WebSocket</text>
+<rect x="1170" y="380" width="225" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="1184" y="397" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(1192,405) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
+  <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
+  <line x1="6" x2="6.01" y1="6" y2="6" />
+  <line x1="6" x2="6.01" y1="18" y2="18" /></g><text x="1236" y="413" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">Gateway</text><text x="1236" y="432" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">/stt · /ws · /tts</text>
+<rect x="1170" y="630" width="225" height="74" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><rect x="1184" y="647" width="40" height="40" rx="9" fill="#f6f8fa" stroke="#d1d9e0"/><g transform="translate(1192,655) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></g><text x="1236" y="663" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start">GitHub</text><text x="1236" y="682" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">caixinha release</text>
+<path d="M1170,667 L980,667" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<text x="1085.0" y="658" font-size="12" fill="#59636e" font-weight="500" text-anchor="middle">new binary</text>
+<circle cx="60" cy="167" r="26" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><g transform="translate(48,155) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+  <circle cx="12" cy="7" r="4" /></g><text x="60" y="213" font-size="12" fill="#59636e" font-weight="500" text-anchor="middle">Voice</text>
+<circle cx="60" cy="542" r="26" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.5"/><g transform="translate(48,530) scale(1.0)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2" />
+  <path d="M12 6h.01" />
+  <circle cx="12" cy="14" r="4" />
+  <path d="M12 14h.01" /></g><text x="60" y="588" font-size="12" fill="#59636e" font-weight="500" text-anchor="middle">Speaker</text>
+<path d="M86,167 L140,167" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+<path d="M140,542 L86,542" fill="none" stroke="#1f2328" stroke-width="1.75" marker-end="url(#ponta-local)"/>
+</svg>

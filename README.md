@@ -1,45 +1,75 @@
-# Ideraldinho — portable voice assistant
+# Ideraldinho: a self-hosted voice assistant
 
-Client-server voice assistant, built to replace a bedroom Alexa without giving
-up portability. The device listens, transcribes and speaks locally; the gateway
-holds the LLM, the secrets and the tools that need the internet.
+A small box on my desk that answers to its own name, in Brazilian Portuguese and
+in my own voice. It started as a replacement for a bedroom Alexa.
 
-Two non-negotiables from the plan: **two separate processes from the first
-commit**, and **alarms and timers always execute on the device**.
+The box is an ESP32-S3 with a 2.16" screen, two microphones and a speaker. It
+hears its name, records, plays the answer and draws a face. Everything heavier
+(speech to text, the language model, the voice, the secrets) runs in **my own
+gateway**, a container on a small VPS. A phone can talk to the same gateway from
+a web page.
 
-Everything here runs on a PC today. There is no Pi yet, and no number in this
-repository was measured on one.
+Two rules have held since the first commit: **the device and the gateway are
+separate processes that only share a message contract**, and **alarms and timers
+always run on the device**, so they ring with the internet down.
 
 ## Architecture
 
-<img src="docs/img/arquitetura-alto-nivel.en.svg" alt="High-level architecture: voice enters the device, known commands stay local, everything else crosses one text-only WebSocket to the gateway, which reaches the LLM, Spotify and web search" width="100%">
+<img src="docs/img/arquitetura-alto-nivel.en.svg" alt="High-level architecture: the desk box sends the recorded voice to the gateway and gets text back, talks over a text-only WebSocket, and gets each sentence back as audio. The gateway reaches Claude Haiku, Spotify, a finance app over MCP, the weather and web search. A phone uses the same three endpoints." width="100%">
 
-A known command — timer, alarm, the time — never leaves the device. Everything
-else goes up as text and comes back as text: audio never crosses the network.
-Only the gateway talks to outside services. The dashed box is the one link not
-yet wired end to end: the MCP client exists and is tested against a fake server;
-the expense tools on top of it are next.
+One turn, from top to bottom:
+
+1. The box hears "Ideraldinho". **No audio leaves it before that**: the wake word
+   runs on the chip. A tap on the screen works too.
+2. It records until you stop talking and sends the audio to `/stt`. Text comes
+   back.
+3. The text goes over the WebSocket. The model answers, or picks a tool, and
+   **code runs the tool**. A timer goes back down the same wire, because the box
+   is what keeps it.
+4. Each sentence goes to `/tts` as soon as it is written, and plays while the next
+   one downloads.
+
+Audio goes to my gateway and nowhere else. Outside services only ever get text:
+the transcription and the voice are both mine.
 
 <details>
-<summary>The detailed view: every module in both processes</summary>
+<summary>The detailed view: every module on both sides</summary>
 
-The subtitle of each card is the file it lives in. Black arrows are local calls
-or plain HTTP, the thick blue ones are the only wire that crosses the network,
-purple is MCP, and dashed means not wired end to end yet.
+The subtitle of each card is the file it lives in. Black arrows are local calls or
+plain HTTPS, blue crosses the network between the box and the gateway, purple is
+MCP, and dashed is optional.
 
-**The device:**
+**The desk box** ([`firmware/`](firmware)):
 
-<img src="docs/img/arquitetura-dispositivo.en.svg" alt="The modules of the device process: microphone, wake word, STT, level-0 router, local services with SQLite and the scheduler, TTS, speaker, state machine, face server, and the GatewayClient, the only way out to the gateway" width="100%">
+<img src="docs/img/arquitetura-caixinha.en.svg" alt="The modules of the firmware: microphones, wake word, end of speech, turn loop, face, timers and alarms kept in flash, the single way out to the gateway, reply voice, speaker, battery and buttons, first setup and self-update" width="100%">
 
-**The gateway:**
+**The gateway** ([`gateway/`](gateway)):
 
-<img src="docs/img/arquitetura-gateway.en.svg" alt="The modules of the gateway process: the Session with its history and timings, the LLM provider with a fallback, the schedule, music and search tools, the not-yet-wired expenses-by-voice group, and the outside services each one reaches" width="100%">
+<img src="docs/img/arquitetura-gateway.en.svg" alt="The modules of the gateway: the Session with its history and timings, the LLM provider with an optional fallback, speech to text, text to speech, and the schedule, music, search, weather and finance tools with the outside service each one reaches" width="100%">
+
+**Where it runs:**
+
+<img src="docs/img/implantacao.en.svg" alt="Deployment: at home, the desk box, a phone and an Echo or PC for music; on the VPS, Caddy in front of the gateway container and a volume with tokens, voices and models; GitHub publishes the firmware the box updates itself from" width="100%">
 
 </details>
 
-Seven more diagrams — one turn end to end, the wire protocol, the state
-machine, the tool loop, deployment today and planned — are in
+More diagrams, such as one turn end to end, the wire protocol, the tool loop and
+what happens when the connection drops, are in
 [`docs/arquitetura.md`](docs/arquitetura.md).
+
+## What it does
+
+| | How it works | Read more |
+|---|---|---|
+| Answers to its name | "Ideraldinho", detected on the chip. A button switches to tap only | [firmware](docs/firmware.md#atender-pelo-nome) |
+| Talks like a person | Claude Haiku with a personality; the microphone reopens when it asks something | [gateway](docs/gateway-e-modelo.md) |
+| Timers, alarms, reminders | understood by the model, kept and rung by the box, repeating ones included | [firmware](docs/firmware.md#timer-alarme-e-lembrete) |
+| Music | Spotify by artist, album, playlist or song. It plays on an Echo, a PC or a phone, not on the box | [spotify](docs/spotify.md) |
+| Money | answers questions about my finance app and logs an expense. Nothing is written without a spoken "yes" to the amount read back | [next steps](docs/proximos-passos.md) |
+| Weather, date and time | Open-Meteo, no key needed | [gateway](docs/gateway-e-modelo.md) |
+| Web search | DuckDuckGo or Brave. The free one sometimes refuses a datacenter address | [gateway](docs/gateway-e-modelo.md) |
+| A face | eyes and mouth on the whole screen, one color per state | [firmware](docs/firmware.md#uso) |
+| Updates itself | "Ideraldinho, se atualiza" pulls the firmware CI published, and rolls back if it fails | [firmware](docs/firmware.md#atualizar-pelo-wi-fi) |
 
 ## Documentation
 
@@ -47,13 +77,13 @@ Start here, then follow the topic:
 
 | Document | What it holds |
 |---|---|
-| [`docs/ultraplan-v3-assistente-voz-portatil.md`](docs/ultraplan-v3-assistente-voz-portatil.md) | the specification — never rewritten |
+| [`docs/ultraplan-v3-assistente-voz-portatil.md`](docs/ultraplan-v3-assistente-voz-portatil.md) | the specification, never rewritten |
 | [`docs/decisions.md`](docs/decisions.md) | where the build diverged from it, and why |
 | [`docs/diario-de-bordo.md`](docs/diario-de-bordo.md) | the narrative: doubts, attempts, what broke |
 | [`docs/repository-structure.md`](docs/repository-structure.md) | what each folder is for |
-| [`docs/firmware.md`](docs/firmware.md) | the desk device (ESP32-S3): flashing, first setup, what is still untested |
-| [`docs/arquitetura.md`](docs/arquitetura.md) | the whole application in diagrams: processes, a turn, the protocol, deployment |
-| [`docs/proximos-passos.md`](docs/proximos-passos.md) | the work queue: what can move now, what waits for the VPS, the hardware or a decision |
+| [`docs/firmware.md`](docs/firmware.md) | the desk box (ESP32-S3): what to buy, flashing, first setup, buttons, what went wrong |
+| [`docs/arquitetura.md`](docs/arquitetura.md) | the whole application in diagrams: modules, a turn, the protocol, deployment |
+| [`docs/proximos-passos.md`](docs/proximos-passos.md) | the work queue: what comes next, and what waits for a decision |
 
 Per topic:
 
@@ -70,65 +100,62 @@ Per topic:
 | Measured STT/TTS numbers | [`lab/RESULTS.md`](lab/RESULTS.md) |
 | Every bench command and flag | [`lab/docs/comandos.md`](lab/docs/comandos.md) |
 
+The docs are in Portuguese; the code, the folder names and this page are in
+English.
+
 ## Layout
 
 ```
-device/      runs on the PC now, on a Pi later
-  audio/         capture (mic + VAD), playback
-  activation/    wake word (GPIO button and power-source detection are planned)
-  router/        level-0 intent matching: regex + slot extraction
-  local/         timers, alarms, the clock -- SQLite + scheduler, no network
-  stt/           faster-whisper: transcription happens before the wire (D1)
-  tts/           Piper: the assistant's own voice, synthesised locally
-  rosto/         the face: web app served locally, state over WS (D27)
-  ws_client.py   the single connection to the gateway
-  state.py       state machine + the observer hook the face subscribes to
-gateway/     runs with uvicorn today, in Docker on a VPS later
+firmware/    the desk box: C on ESP-IDF, for the Waveshare ESP32-S3-Touch-AMOLED-2.16
+  main/          wake word, recording, playback, face, timers, self-update
+  simulador/     draws the same face on a PC, as GIFs
+gateway/     the server, in Docker on a VPS
   api/           WebSocket, token auth, the turn loop
-  llm/           interface + swappable implementations
-  tools/         device_tools.py  declared here, executed on the device (D18)
-                 spotify.py       executed here: this is where secrets live (D21)
-                 search.py        web search, swappable provider (D24)
-  conversation/  history and context assembly
-  data/          the Spotify refresh token -- gitignored
-common/      shared message schemas -- the contract, never logic
-scripts/     dev tools; scripts/rosto.py drives the face without a microphone
-lab/         bench for picking the STT and TTS engines (not production)
+  llm/           one interface: Anthropic, OpenAI-compatible, Ollama, fallback
+  stt/  tts/     faster-whisper and Piper, for clients that cannot run them
+  tools/         music, finances (MCP), search, weather; schedules are only declared
+  conversation/  personality, history and context assembly
+  web/           the page the phone opens at /app
+  data/          tokens, voices and models, gitignored
+device/      the first client: a PC with a microphone, everything offline but the LLM
+common/      shared message schemas: the contract, never logic
+lab/         benches and training: STT, TTS, LLM, wake word, my voice (not production)
+scripts/     dev tools
 docs/        the plan, the decision log, the diary, the topic guides
-.claude/     project skills: /documentar closes a work session
 ```
 
 `docs/repository-structure.md` explains why each boundary is where it is.
 
-## Setup
+## Running your own
+
+**The real thing: a VPS and a box.**
+
+1. Put the gateway on a server with
+   [`docs/deploy-vps.md`](docs/deploy-vps.md). You need a domain and one LLM key.
+   1 vCPU and 4 GB are enough.
+2. Open `https://your-domain/app` on a phone and talk to it. No hardware needed so
+   far.
+3. Buy the board and flash the published binary with
+   [`docs/firmware.md`](docs/firmware.md). Wi-Fi, address and token go in through
+   a setup page on the box, never in the binary.
+
+Music and finances are optional, and each needs one authorisation step. Without
+it, the model is never told the tool exists.
+
+**On one PC, for development.** `device/` is a complete client that transcribes
+and speaks locally, so only text leaves it. With Ollama, nothing leaves the
+machine at all.
 
 ```powershell
 Copy-Item .env.example .env
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-ollama pull qwen3:8b                    # the LLM the .env points at (D20)
-```
+ollama pull qwen3:8b                                    # the LLM the .env points at
 
-`.env.example` documents every variable. The only ones without a safe default
-are `DEVICE_TOKEN` and, if you want music, the two Spotify credentials —
-everything else works as shipped, web search included.
-
-Music needs one extra authorisation step: see [`docs/spotify.md`](docs/spotify.md).
-
-## Running it
-
-Every command assumes the project root as the working directory.
-
-```powershell
 ollama serve                                            # or the Ollama app
 .\.venv\Scripts\python.exe -m uvicorn gateway.main:app  # terminal 2
 .\.venv\Scripts\python.exe -m device.main               # terminal 3
 ```
-
-You speak; the mic records until the VAD hears you stop; faster-whisper
-transcribes **on the device**; the gateway asks Ollama and streams the answer
-back one sentence at a time; Piper speaks it in the owner's own voice. No audio
-crosses the network in either direction — only text (D1, D7, D13).
 
 | Flag | What it does |
 |---|---|
@@ -136,49 +163,31 @@ crosses the network in either direction — only text (D1, D7, D13).
 | `--verbose` | prints what was heard and how long each stage took |
 | `--rosto` | opens the face in a browser too |
 
-`--text` is the first debugging move: if the answer is wrong with typed input,
-the problem is not the microphone.
+`--text` is the first debugging move: if the answer is wrong with typed input, the
+problem is not the microphone. `AUDIO_INPUT_DEVICE` picks the microphone (a name
+fragment is enough). `.env.example` documents every variable.
 
-Pick the microphone with `AUDIO_INPUT_DEVICE` (a name fragment is enough) —
-whatever Windows picked by default is often a headset that is not plugged in,
-and a silent recording looks exactly like a broken model.
-
-If the gateway goes away mid-conversation, the device does not: it reconnects
-with growing backoff and goes back to listening (D14). What it does not get back
-is the answer to that turn — history lives in the gateway's session and dies with
-the connection. A rejected token is the one failure that is not retried.
+## Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-## What works today
+They need no microphone, model or network. The parts of the firmware that are pure
+arithmetic (end of speech, wake word, schedule, audio compression) are compiled and
+tested on the PC too. CI runs the suite, boots the production compose, and builds
+the firmware; on `main` it also publishes the binary the box updates from.
 
-| Phase | State | Where to read |
-|---|---|---|
-| 0 — the loop, end to end | wired; 10 clean turns still to verify with a real mic | this file |
-| 1 — gateway in a container | runs on Linux and in CI on every push (first run 2026-11-21); not yet on a VPS, nor with the real model | [gateway](docs/gateway-e-modelo.md) |
-| 2 — offline timers and alarms | done, verified by running it | [nível 0](docs/nivel-0-offline.md) |
-| 3 — tools | done, minus Home Assistant (out of scope) | [gateway](docs/gateway-e-modelo.md), [spotify](docs/spotify.md) |
-| 4 — the face | up on the PC; kiosk and the RTF measurement wait on a Pi | [rosto](docs/rosto.md) |
-| 7 — wake word | trained and wired; ships off, threshold needs a real mic | [wake word](docs/wake-word.md) |
+How well it **talks** is a separate question. `lab/run_conversa.py` runs whole
+conversations against the real model and flags silly refusals, long answers and
+missing facts.
 
 ## What comes next
 
-**Portable translator mode** is the next marker. Speak Portuguese, have the
-device speak English or Chinese, and the reverse. Two of the three pieces exist
-already — Whisper is multilingual by nature, Piper has a voice per language — so
-what is missing is machine translation in the middle. The candidate is
-**opus-mt on CTranslate2**, the same runtime `faster_whisper` already uses.
-NLLB-200 600M is recorded as a quality ceiling and a **non-candidate on the
-device**: it is autoregressive over 600M parameters on four ARM cores, which is
-what ruled out a local LLM on day 1.
+- **Web search that always works**, with a Brave key.
+- **A wake word trained on more voices**, measured in a real room for false
+  positives per hour.
+- **Translator mode**: speak Portuguese, have it speak English or Chinese, and the
+  reverse. The candidate is opus-mt on CTranslate2.
 
-**The biggest open question is the hardware.** Every number so far was measured
-on a PC. Moving from the bench to real device code already pushed RTF from 0.43
-to 0.6–0.9, and a Pi is slower than both.
-
-Everything **waiting on hardware** — measuring STT on the Pi, raspotify,
-ducking — is collected in a single
-checklist at the end of [`docs/diario-de-bordo.md`](docs/diario-de-bordo.md), so
-none of it has to be rediscovered.
+The full queue is in [`docs/proximos-passos.md`](docs/proximos-passos.md).

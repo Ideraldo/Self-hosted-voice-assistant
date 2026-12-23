@@ -25,10 +25,9 @@ cartao (corpo 15, peso 600). Mudou um texto, rode o script e olhe o SVG.
 A convencao de cores e tracos e a mesma em todas as figuras:
 
 - seta preta: chamada local, ou HTTP comum;
-- seta azul grossa: o WebSocket entre os dois processos, o unico fio que cruza
-  a rede;
+- seta azul grossa: o que cruza a rede entre o aparelho e o gateway;
 - roxo: o que fala Model Context Protocol;
-- tracejado: ainda nao existe, ou existe e nao esta ligado de ponta a ponta.
+- tracejado: opcional; existe no codigo e nao esta em uso.
 """
 
 from __future__ import annotations
@@ -217,100 +216,246 @@ def legenda(x, y, cor, grossura, tracejada, s) -> str:
 
 ALTO_NIVEL = {
     "pt": {
+        "alt": "Arquitetura do Ideraldinho em alto nível",
         "voz": "Voz",
         "som": "Alto-falante",
-        "dispositivo": "Dispositivo",
-        "dispositivo_sub": "em casa · funciona offline · PC hoje, Raspberry Pi depois",
+        "caixinha": "Caixinha",
+        "caixinha_sub": "em casa · ESP32-S3 com tela",
         "gateway": "Gateway",
-        "gateway_sub": "PC hoje · contêiner na VPS depois",
-        "ouvir": ("Ouvir", "wake word · VAD · STT"),
-        "nivel0": ("Nível 0, local", "timers · alarmes · hora"),
-        "falar": ("Falar", "Piper · voz própria"),
-        "rosto": ("Rosto", "página web"),
-        "sessao": ("Sessão", "conversa · chamadas ao LLM"),
-        "ferramentas": ("Ferramentas", "música · busca · agenda"),
-        "financas": ("App de finanças", "servidor MCP · em breve"),
-        "llm": ("LLM", "Ollama hoje · nuvem depois"),
-        "spotify": ("Spotify", "Web API"),
-        "busca": ("Busca na internet", "DuckDuckGo · Brave"),
-        "conhecido": "comando conhecido",
-        "sobe": "todo o resto, em texto",
-        "desce": "resposta, em texto",
+        "gateway_sub": "numa VPS · guarda os segredos",
+        "ouvir": ("Ouvir", "nome · fim da fala"),
+        "agenda": ("Timer e alarme", "tocam sem internet"),
+        "rosto": ("Rosto", "olhos e boca na tela"),
+        "falar": ("Falar", "toca enquanto baixa"),
+        "stt": ("Transcrição", "faster-whisper"),
+        "sessao": ("Sessão", "conversa · ferramentas"),
+        "ferramentas": ("Ferramentas", "o código executa"),
+        "tts": ("Voz", "Piper · voz própria"),
+        "celular": ("Celular ou navegador", "a página /app"),
+        "sobe_voz": "sua voz sobe, o texto volta",
+        "desce_voz": "a frase sobe, a voz volta",
         "ws": ("WebSocket", "só texto"),
+        "mesmos": "os mesmos três endereços",
         "fora": "Serviços externos",
-        "alt": "Arquitetura do Ideraldinho em alto nível",
+        "llm": ("Claude Haiku", "API da Anthropic"),
+        "spotify": ("Spotify", "toca na Echo ou no PC"),
+        "financas": ("App de finanças", "consulta e lança gasto"),
+        "tempo": ("Previsão do tempo", "Open-Meteo"),
+        "busca": ("Busca na internet", "DuckDuckGo · Brave"),
     },
     "en": {
+        "alt": "Ideraldinho high-level architecture",
         "voz": "Voice",
         "som": "Speaker",
-        "dispositivo": "Device",
-        "dispositivo_sub": "at home · works offline · PC today, Raspberry Pi next",
+        "caixinha": "Desk box",
+        "caixinha_sub": "at home · ESP32-S3 with a screen",
         "gateway": "Gateway",
-        "gateway_sub": "PC today · container on a VPS next",
-        "ouvir": ("Listen", "wake word · VAD · STT"),
-        "nivel0": ("Local skills", "timers · alarms · clock"),
-        "falar": ("Speak", "Piper · own voice"),
-        "rosto": ("Face", "web page"),
-        "sessao": ("Session", "conversation · LLM calls"),
-        "ferramentas": ("Tools", "music · search · schedules"),
-        "financas": ("Finance app", "MCP server · coming soon"),
-        "llm": ("LLM", "Ollama today · cloud next"),
-        "spotify": ("Spotify", "Web API"),
-        "busca": ("Web search", "DuckDuckGo · Brave"),
-        "conhecido": "known command",
-        "sobe": "everything else, as text",
-        "desce": "answer, as text",
+        "gateway_sub": "on a VPS · holds the secrets",
+        "ouvir": ("Listen", "wake word · end of speech"),
+        "agenda": ("Timers and alarms", "ring with no internet"),
+        "rosto": ("Face", "eyes and mouth on screen"),
+        "falar": ("Speak", "plays while it downloads"),
+        "stt": ("Speech to text", "faster-whisper"),
+        "sessao": ("Session", "conversation · tool loop"),
+        "ferramentas": ("Tools", "run by code, not the LLM"),
+        "tts": ("Text to speech", "Piper · the owner's voice"),
+        "celular": ("Phone or browser", "the /app page"),
+        "sobe_voz": "your voice goes up, text comes back",
+        "desce_voz": "a sentence goes up, voice comes back",
         "ws": ("WebSocket", "text only"),
+        "mesmos": "the same three endpoints",
         "fora": "External services",
-        "alt": "Ideraldinho high-level architecture",
+        "llm": ("Claude Haiku", "Anthropic API"),
+        "spotify": ("Spotify", "plays on an Echo or a PC"),
+        "financas": ("Finance app", "queries, logs expenses"),
+        "tempo": ("Weather", "Open-Meteo"),
+        "busca": ("Web search", "DuckDuckGo · Brave"),
     },
 }
 
 
 def alto_nivel(lingua: str) -> str:
     t = ALTO_NIVEL[lingua]
-    L, A = 1360, 500
+    # Cada linha da caixinha encara, na mesma altura, a parte do gateway com que
+    # ela fala: assim os tres fios azuis saem retos e se leem de cima para baixo.
+    w, wx = 245, 245
+    ca, cb, cx = 170, 740, 1100
+    r1, r2, r3, r4 = 100, 210, 320, 430
+    e = [80, 186, 272, 358, 444]
+    fundo, r5 = 525, 555
+    L, A = cx + wx + 20, r5 + H + 25
+    vao = (ca + w + cb) / 2
     p = [
         *abrir(L, A, t["alt"]),
-        # zonas
-        zona(150, 30, 460, 440, "raspberrypi", t["dispositivo"], t["dispositivo_sub"]),
-        zona(760, 30, 280, 440, "docker", t["gateway"], t["gateway_sub"]),
-        texto(1212, 57, t["fora"], 12, CINZA, 600, "middle"),
-        # o que cruza a rede (por baixo dos cartoes e da pilula)
-        seta([(385, 125), (780, 125)], REDE, 2.5),
-        seta([(780, 150), (685, 150), (685, 387), (385, 387)], REDE, 2.5),
-        rotulo(505, 119, t["sobe"], REDE),
-        rotulo(530, 381, t["desce"], REDE),
-        # a pilula do WebSocket, no vao entre os dois processos
-        pilula_ws(685, 138, *t["ws"]),
-        # dispositivo
-        cartao(170, 100, 215, "mic", *t["ouvir"]),
-        cartao(170, 225, 215, "alarm-clock", *t["nivel0"]),
-        cartao(170, 350, 215, "volume-2", *t["falar"]),
-        cartao(410, 225, 180, "smile", *t["rosto"]),
-        seta([(277, 174), (277, 225)]),
-        seta([(277, 299), (277, 350)]),
-        texto(289, 204, t["conhecido"], 12, CINZA, 500),
-        # gateway
-        cartao(780, 100, 240, "fastapi", *t["sessao"]),
-        cartao(780, 296, 240, "wrench", *t["ferramentas"]),
-        seta([(900, 174), (900, 296)]),
+        zona(150, 30, w + 40, fundo - 30, "cpu", t["caixinha"], t["caixinha_sub"]),
+        zona(cb - 20, 30, w + 40, fundo - 30, "docker", t["gateway"], t["gateway_sub"]),
+        texto(cx + wx / 2, 57, t["fora"], 12, CINZA, 600, "middle"),
+        # os tres fios que cruzam a rede
+        seta([(ca + w, r1 + M), (cb, r1 + M)], REDE, 2.5, dupla=True),
+        rotulo(vao, r1 + M - 14, t["sobe_voz"], REDE),
+        seta([(ca + w, r2 + M), (cb, r2 + M)], REDE, 2.5, dupla=True),
+        pilula_ws(vao, r2 + M, *t["ws"]),
+        seta([(ca + w, r4 + M), (cb, r4 + M)], REDE, 2.5, dupla=True),
+        rotulo(vao, r4 + M - 14, t["desce_voz"], REDE),
+        # a caixinha
+        cartao(ca, r1, w, "mic", *t["ouvir"]),
+        cartao(ca, r2, w, "alarm-clock", *t["agenda"]),
+        cartao(ca, r3, w, "smile", *t["rosto"]),
+        cartao(ca, r4, w, "volume-2", *t["falar"]),
+        # o gateway
+        cartao(cb, r1, w, "captions", *t["stt"]),
+        cartao(cb, r2, w, "messages-square", *t["sessao"]),
+        cartao(cb, r3, w, "wrench", *t["ferramentas"]),
+        cartao(cb, r4, w, "audio-lines", *t["tts"]),
+        seta([(cb + 122, r2 + H), (cb + 122, r3)]),
+        # o segundo cliente
+        cartao(ca, r5, w, "app-window", *t["celular"]),
+        seta([(ca + w, r5 + M), (cb + 122, r5 + M), (cb + 122, fundo)], REDE, 2.5, dupla=True),
+        rotulo(vao, r5 + M + 4, t["mesmos"], REDE),
         # fora
-        cartao(1095, 100, 235, "ollama", *t["llm"]),
-        cartao(1095, 210, 235, "spotify", *t["spotify"]),
-        cartao(1095, 296, 235, "duckduckgo", *t["busca"]),
-        seta([(1020, 137), (1095, 137)]),
-        seta([(1020, 318), (1050, 318), (1050, 247), (1095, 247)]),
-        seta([(1020, 333), (1095, 333)]),
-        # o MCP: a unica ligacao que ainda nao esta de ponta a ponta, por isso tracejada
-        seta([(1020, 348), (1050, 348), (1050, 419), (1095, 419)], MCP, 2.25, tracejada=True),
-        cartao(1095, 382, 235, "wallet", *t["financas"], tracejado=True),
-        selo(1252, 370, 66, "modelcontextprotocol", "MCP", MCP, "#fbefff"),
+        cartao(cx, e[0], wx, "cloud-cog", *t["llm"]),
+        cartao(cx, e[1], wx, "spotify", *t["spotify"]),
+        cartao(cx, e[2], wx, "wallet", *t["financas"]),
+        cartao(cx, e[3], wx, "cloud", *t["tempo"]),
+        cartao(cx, e[4], wx, "duckduckgo", *t["busca"]),
+        selo(cx + wx - 78, e[2] - 10, 66, "modelcontextprotocol", "MCP", MCP, "#fbefff"),
+        seta([(cb + w, r2 + 20), (1040, r2 + 20), (1040, e[0] + M), (cx, e[0] + M)]),
+        seta([(cb + w, r3 + 15), (1040, r3 + 15), (1040, e[1] + M + 12), (cx, e[1] + M + 12)]),
+        seta([(cb + w, r3 + 29), (1065, r3 + 29), (1065, e[2] + M), (cx, e[2] + M)], MCP, 2.25),
+        seta([(cb + w, r3 + 44), (1065, r3 + 44), (1065, e[3] + M), (cx, e[3] + M)]),
+        seta([(cb + w, r3 + 59), (1040, r3 + 59), (1040, e[4] + M), (cx, e[4] + M)]),
         # entrada e saida
-        circulo(70, 137, "user", t["voz"]),
-        circulo(70, 387, "volume-2", t["som"]),
-        seta([(96, 137), (170, 137)]),
-        seta([(170, 387), (96, 387)]),
+        circulo(70, r1 + M, "user", t["voz"]),
+        circulo(70, r4 + M, "speaker", t["som"]),
+        seta([(96, r1 + M), (ca, r1 + M)]),
+        seta([(ca, r4 + M), (96, r4 + M)]),
+        "</svg>",
+    ]
+    return "\n".join(p) + "\n"
+
+
+# --------------------------------------------------------------------------
+# Figura 1b: o firmware da caixinha, modulo por modulo
+# --------------------------------------------------------------------------
+
+# O subtitulo de cada cartao e o arquivo, relativo a `firmware/main/`.
+CAIXINHA = {
+    "pt": {
+        "alt": "Os módulos do firmware da caixinha e como se ligam",
+        "zona": "Caixinha · ESP32-S3",
+        "zona_sub": "C com ESP-IDF · caminhos relativos a firmware/main/",
+        "voz": "Voz",
+        "som": "Alto-falante",
+        "mic": ("Microfones", "som.c"),
+        "nome": ("“Ideraldinho”", "chamado.c"),
+        "fim": ("Fim da fala", "fala.c"),
+        "ciclo": ("Ciclo do turno", "assistente.c"),
+        "rosto": ("Rosto", "rosto.c · tela.c"),
+        "agenda": ("Timer e alarme", "tarefas.c · agenda.c"),
+        "flash": ("Memória", "volume · Wi-Fi · agenda"),
+        "voz_baixa": ("Voz da resposta", "voz.c · wav.c"),
+        "saida": ("Alto-falante", "som.c"),
+        "nuvem": ("Tudo que sai", "nuvem.c · adpcm.c"),
+        "ota": ("Atualização", "atualizar.c"),
+        "energia": ("Bateria e botões", "energia.c · app_main.c"),
+        "portal": ("Primeira vez", "portal.c · rede.c"),
+        "gateway": ("Gateway", "/stt · /ws · /tts"),
+        "github": ("GitHub", "release caixinha"),
+        "toque": "ou um toque na tela",
+        "estado": "estado",
+        "pedido": "tool_call",
+        "fio": ["uma conexão HTTPS", "e um WebSocket"],
+        "baixa": "binário novo",
+        "toca": "toca sozinho",
+    },
+    "en": {
+        "alt": "The modules of the desk box firmware and how they connect",
+        "zona": "Desk box · ESP32-S3",
+        "zona_sub": "C on ESP-IDF · paths relative to firmware/main/",
+        "voz": "Voice",
+        "som": "Speaker",
+        "mic": ("Microphones", "som.c"),
+        "nome": ("“Ideraldinho”", "chamado.c"),
+        "fim": ("End of speech", "fala.c"),
+        "ciclo": ("Turn loop", "assistente.c"),
+        "rosto": ("Face", "rosto.c · tela.c"),
+        "agenda": ("Timers and alarms", "tarefas.c · agenda.c"),
+        "flash": ("Flash", "volume · Wi-Fi · schedule"),
+        "voz_baixa": ("Reply voice", "voz.c · wav.c"),
+        "saida": ("Speaker", "som.c"),
+        "nuvem": ("The way out", "nuvem.c · adpcm.c"),
+        "ota": ("Self-update", "atualizar.c"),
+        "energia": ("Battery and buttons", "energia.c · app_main.c"),
+        "portal": ("First setup", "portal.c · rede.c"),
+        "gateway": ("Gateway", "/stt · /ws · /tts"),
+        "github": ("GitHub", "caixinha release"),
+        "toque": "or a tap on the screen",
+        "estado": "state",
+        "pedido": "tool_call",
+        "fio": ["one HTTPS connection", "and one WebSocket"],
+        "baixa": "new binary",
+        "toca": "rings on its own",
+    },
+}
+
+
+def caixinha(lingua: str) -> str:
+    t = CAIXINHA[lingua]
+    w = 240
+    c1, c2, c3 = 140, 440, 740
+    r1, r2, r3, r4, r5 = 130, 255, 380, 505, 630
+    zx, zw = 120, 880
+    gx, gw = 1170, 225
+    L, A = gx + gw + 20, r5 + H + 50
+    meio = (zx + zw + gx) / 2
+    p = [
+        *abrir(L, A, t["alt"]),
+        zona(zx, 30, zw, A - 60, "cpu", t["zona"], t["zona_sub"]),
+        # ouvir: o nome abre o microfone, ou o toque pula esse passo
+        seta([(c1 + 120, r1), (c1 + 120, 104), (c3 + 120, 104), (c3 + 120, r1)]),
+        rotulo(c2 + 120, 108, t["toque"]),
+        cartao(c1, r1, w, "mic", *t["mic"]),
+        cartao(c2, r1, w, "ear", *t["nome"]),
+        cartao(c3, r1, w, "audio-lines", *t["fim"]),
+        seta([(c1 + w, r1 + M), (c2, r1 + M)]),
+        seta([(c2 + w, r1 + M), (c3, r1 + M)]),
+        # o turno
+        cartao(c2, r2, w, "smile", *t["rosto"]),
+        cartao(c3, r2, w, "workflow", *t["ciclo"]),
+        seta([(c3 + 120, r1 + H), (c3 + 120, r2)]),
+        seta([(c3, r2 + M), (c2 + w, r2 + M)]),
+        texto((c2 + w + c3) / 2, r2 + M - 8, t["estado"], 12, CINZA, 500, "middle"),
+        # a agenda e so da placa: o gateway pede, ela guarda e toca
+        cartao(c1, r3, w, "hard-drive", *t["flash"]),
+        cartao(c2, r3, w, "alarm-clock", *t["agenda"]),
+        cartao(c3, r3, w, "plug", *t["nuvem"]),
+        seta([(c2, r3 + M), (c1 + w, r3 + M)], dupla=True),
+        seta([(c3 + 120, r2 + H), (c3 + 120, r3)], dupla=True),
+        seta([(c3, r3 + M), (c2 + w, r3 + M)]),
+        texto((c2 + w + c3) / 2, r3 + M - 8, t["pedido"], 12, CINZA, 500, "middle"),
+        # falar
+        cartao(c1, r4, w, "volume-2", *t["saida"]),
+        cartao(c3, r4, w, "captions", *t["voz_baixa"]),
+        seta([(c3 + 120, r3 + H), (c3 + 120, r4)]),
+        seta([(c3, r4 + 45), (c1 + w, r4 + 45)]),
+        seta([(c2 + 120, r3 + H), (c2 + 120, r4 + 20), (c1 + w, r4 + 20)]),
+        texto(c2 + 132, r3 + H + 30, t["toca"], 12, CINZA, 500),
+        # o que cuida do proprio aparelho
+        cartao(c1, r5, w, "wrench", *t["energia"]),
+        cartao(c2, r5, w, "key-round", *t["portal"]),
+        cartao(c3, r5, w, "history", *t["ota"]),
+        # fora
+        seta([(c3 + w, r3 + M), (gx, r3 + M)], REDE, 2.5, dupla=True),
+        linhas(meio, r3 - 6, t["fio"], REDE),
+        cartao(gx, r3, gw, "server", *t["gateway"]),
+        cartao(gx, r5, gw, "cloud", *t["github"]),
+        seta([(gx, r5 + M), (c3 + w, r5 + M)]),
+        texto(meio, r5 + M - 9, t["baixa"], 12, CINZA, 500, "middle"),
+        # entrada e saida
+        circulo(60, r1 + M, "user", t["voz"]),
+        circulo(60, r4 + M, "speaker", t["som"]),
+        seta([(86, r1 + M), (c1, r1 + M)]),
+        seta([(c1, r4 + M), (86, r4 + M)]),
         "</svg>",
     ]
     return "\n".join(p) + "\n"
@@ -474,84 +619,94 @@ def dispositivo(lingua: str) -> str:
 GATEWAY = {
     "pt": {
         "alt": "Os módulos do processo do gateway e os serviços que ele alcança",
-        "zona": "Processo 2 · gateway",
+        "zona": "Gateway",
         "zona_sub": "uvicorn gateway.main:app · caminhos relativos a gateway/ · os segredos moram aqui",
-        "dispositivo": "Dispositivo",
-        "ws": ("WebSocket", "só texto"),
+        "aparelho": "Aparelho",
+        "ws": ("/ws", "só texto"),
         "sobe": ["session_start", "utterance · tool_result"],
         "desce": ["state · transcript", "tool_call · error"],
-        "sessao": ("/ws + Session", "main.py · api/session.py"),
+        "audio": "só caixinha e página",
         "conversa": ("Conversation", "conversation/history.py"),
+        "sessao": ("Session", "api/session.py"),
         "tempos": ("Tempos do turno", "timing.py"),
+        "agenda": ("Agenda: só declara", "caixinha_ · device_tools"),
+        "stt": ("Transcrição", "stt/ouvido.py"),
+        "tts": ("Voz", "tts/voz.py"),
+        "dinheiro": ("Dinheiro falado", "tools/dinheiro.py"),
+        "anthropic": ("Cliente Anthropic", "llm/anthropic.py"),
         "provedor": ("LLM + reserva", "llm/base.py · fallback.py"),
-        "nuvem": ("Cliente de nuvem", "llm/openai_compat.py"),
-        "ollama": ("Cliente Ollama", "llm/ollama.py"),
-        "agenda": ("Agenda: só declara", "tools/device_tools.py"),
+        "outros": ("Outros clientes", "openai_compat · ollama"),
         "musica": ("Música", "tools/spotify.py"),
         "busca": ("Busca", "tools/search.py"),
-        "dinheiro": ("Dinheiro falado", "tools/dinheiro.py"),
-        "mcp": ("Cliente MCP", "tools/mcp_client.py"),
-        "grupo": "Gastos por voz · escritos e testados, ainda não ligados à Session",
+        "clima": ("Tempo e relógio", "tools/clima.py"),
+        "financas": ("Finanças", "financas.py · lancar.py"),
         "token": "gateway/data/",
         "fora": "Fora do processo",
-        "x_nuvem": ("LLM na nuvem", "API · a escolher"),
-        "x_ollama": ("Ollama", "qwen3:8b · local hoje"),
+        "x_claude": ("Claude Haiku", "o que está no ar"),
+        "x_outros": ("OpenAI, Ollama…", "trocar é configuração"),
         "x_spotify": ("Spotify", "Web API"),
         "x_busca": ("Busca na internet", "DuckDuckGo · Brave"),
+        "x_clima": ("Open-Meteo", "sem chave"),
         "x_financas": ("App de finanças", "servidor MCP"),
         "leg_rede": "cruza a rede",
-        "leg_falta": "ainda não ligado",
-        "leg_mcp": "MCP, ainda não ligado",
+        "leg_opcao": "opcional",
+        "leg_mcp": "MCP",
     },
     "en": {
         "alt": "The modules of the gateway process and the services it reaches",
-        "zona": "Process 2 · gateway",
+        "zona": "Gateway",
         "zona_sub": "uvicorn gateway.main:app · paths relative to gateway/ · the secrets live here",
-        "dispositivo": "Device",
-        "ws": ("WebSocket", "text only"),
+        "aparelho": "Client",
+        "ws": ("/ws", "text only"),
         "sobe": ["session_start", "utterance · tool_result"],
         "desce": ["state · transcript", "tool_call · error"],
-        "sessao": ("/ws + Session", "main.py · api/session.py"),
+        "audio": "desk box and web page only",
         "conversa": ("Conversation", "conversation/history.py"),
+        "sessao": ("Session", "api/session.py"),
         "tempos": ("Turn timings", "timing.py"),
+        "agenda": ("Schedules: declared", "caixinha_ · device_tools"),
+        "stt": ("Speech to text", "stt/ouvido.py"),
+        "tts": ("Text to speech", "tts/voz.py"),
+        "dinheiro": ("Spoken money", "tools/dinheiro.py"),
+        "anthropic": ("Anthropic client", "llm/anthropic.py"),
         "provedor": ("LLM + fallback", "llm/base.py · fallback.py"),
-        "nuvem": ("Cloud client", "llm/openai_compat.py"),
-        "ollama": ("Ollama client", "llm/ollama.py"),
-        "agenda": ("Schedules: declared", "tools/device_tools.py"),
+        "outros": ("Other clients", "openai_compat · ollama"),
         "musica": ("Music", "tools/spotify.py"),
         "busca": ("Search", "tools/search.py"),
-        "dinheiro": ("Spoken money", "tools/dinheiro.py"),
-        "mcp": ("MCP client", "tools/mcp_client.py"),
-        "grupo": "Expenses by voice · written and tested, not wired into Session yet",
+        "clima": ("Weather and clock", "tools/clima.py"),
+        "financas": ("Finances", "financas.py · lancar.py"),
         "token": "gateway/data/",
         "fora": "Outside the process",
-        "x_nuvem": ("Cloud LLM", "API · not chosen yet"),
-        "x_ollama": ("Ollama", "qwen3:8b · local today"),
+        "x_claude": ("Claude Haiku", "what is live today"),
+        "x_outros": ("OpenAI, Ollama…", "swapping is configuration"),
         "x_spotify": ("Spotify", "Web API"),
         "x_busca": ("Web search", "DuckDuckGo · Brave"),
+        "x_clima": ("Open-Meteo", "no key"),
         "x_financas": ("Finance app", "MCP server"),
         "leg_rede": "crosses the network",
-        "leg_falta": "not wired yet",
-        "leg_mcp": "MCP, not wired yet",
+        "leg_opcao": "optional",
+        "leg_mcp": "MCP",
     },
 }
 
 
 def gateway(lingua: str) -> str:
     t = GATEWAY[lingua]
-    # Duas colunas dentro da zona: a esquerda o que a Session usa sem sair do
-    # processo, a direita o que fala com alguem de fora -- e cada cartao da
-    # direita fica na mesma linha do servico que alcanca, para a seta ser reta.
-    w = 235
-    ca, cb, cx = 290, 585, 920
-    r1, r2, r3, r4, r5, r6 = 100, 210, 320, 430, 540, 662
-    zx, zw = 270, 570                    # a zona vai de 270 a 840
-    tronco = (ca + w + cb) / 2           # o vao entre as colunas, por onde desce a seta das ferramentas
-    L, A = cx + w + 20, r6 + H + 58
+    # Duas colunas dentro da zona: a esquerda o que nao fala com ninguem de fora,
+    # a direita o que fala -- e cada cartao da direita fica na mesma linha do
+    # servico que alcanca, para a seta ser reta.
+    w = 245
+    ca, cb, cx = 290, 595, 945
+    linha = [100 + 106 * i for i in range(7)]
+    r1, r2, r3, r4, r5, r6, r7 = linha
+    zx, zw = 270, 590
+    tronco = (ca + w + cb) / 2           # o vao por onde descem as ferramentas
+    L, A = cx + w + 20, r7 + H + 90
     ws = (86 + zx) / 2
+    fora = (cb + w + 20 + cx) / 2 - 2
     p = [
         *abrir(L, A, t["alt"]),
-        zona(zx, 30, zw, A - 60, "fastapi", t["zona"], t["zona_sub"]),
+        zona(zx, 30, zw, r7 + H - 5, "fastapi", t["zona"], t["zona_sub"]),
         texto(cx + w / 2, 57, t["fora"], 12, CINZA, 600, "middle"),
         # o WebSocket
         seta([(84, r2 + 25), (ca, r2 + 25)], REDE, 2.5),
@@ -559,251 +714,159 @@ def gateway(lingua: str) -> str:
         pilula_ws(ws, r2 + M, *t["ws"]),
         linhas(ws, r2 - 15, t["sobe"], REDE),
         linhas(ws, r2 + 82, t["desce"], REDE),
-        circulo(60, r2 + M, "mic", t["dispositivo"]),
-        # o grupo dos gastos por voz: existe, tem teste, e a Session ainda nao o chama
-        f'<rect x="{ca - 12}" y="{r6 - 32}" width="{cb + w - ca + 24}" height="{H + 44}" rx="12" fill="#ffffff" fill-opacity="0.6" stroke="{MCP}" stroke-width="1.5" stroke-dasharray="6 4"/>',
-        texto(ca, r6 - 12, t["grupo"], 12, MCP, 600),
-        # a Session e o que ela usa em casa
+        circulo(60, r2 + M, "mic", t["aparelho"]),
+        # o audio: dois pedidos HTTP, so de quem nao transcreve em casa
+        seta([(60, r2 + M + 56), (60, r5 + M), (ca, r5 + M)], REDE, 2.5, dupla=True),
+        seta([(60, r5 + M - 10), (60, r6 + M), (ca, r6 + M)], REDE, 2.5),
+        rotulo(175, r5 + M + 4, "POST /stt", REDE),
+        rotulo(175, r6 + M + 4, "POST /tts", REDE),
+        texto(76, r5 + M + 56, t["audio"], 12, REDE, 500),
+        # o que nao sai de casa
         cartao(ca, r1, w, "history", *t["conversa"]),
         cartao(ca, r2, w, "messages-square", *t["sessao"]),
         cartao(ca, r3, w, "timer", *t["tempos"]),
-        seta([(ca + 117, r2), (ca + 117, r1 + H)]),
-        seta([(ca + 117, r2 + H), (ca + 117, r3)]),
-        # o LLM: um provedor, ou dois em fila quando ha reserva configurado
-        cartao(cb, r1, w, "cloud-cog", *t["nuvem"]),
-        cartao(cb, r2, w, "split", *t["provedor"]),
-        cartao(cb, r3, w, "cpu", *t["ollama"]),
-        seta([(ca + w, r2 + 25), (cb, r2 + 25)]),
-        seta([(cb + 117, r2), (cb + 117, r1 + H)]),
-        seta([(cb + 117, r2 + H), (cb + 117, r3)]),
-        # as ferramentas: um tronco que desce pelo vao e abre para os dois lados.
-        # A esquerda fica o que nao precisa de ninguem de fora.
         cartao(ca, r4, w, "alarm-clock", *t["agenda"]),
+        cartao(ca, r5, w, "captions", *t["stt"]),
+        cartao(ca, r6, w, "audio-lines", *t["tts"]),
+        cartao(ca, r7, w, "banknote", *t["dinheiro"]),
+        seta([(ca + 122, r2), (ca + 122, r1 + H)]),
+        seta([(ca + 122, r2 + H), (ca + 122, r3)]),
+        # o LLM: um provedor, ou dois em fila quando ha reserva configurado
+        cartao(cb, r1, w, "cloud-cog", *t["anthropic"]),
+        cartao(cb, r2, w, "split", *t["provedor"]),
+        cartao(cb, r3, w, "cpu", *t["outros"]),
+        seta([(ca + w, r2 + 25), (cb, r2 + 25)]),
+        seta([(cb + 122, r2), (cb + 122, r1 + H)]),
+        seta([(cb + 122, r2 + H), (cb + 122, r3)], tracejada=True),
+        # as ferramentas: um tronco que desce pelo vao
         cartao(cb, r4, w, "music", *t["musica"]),
         cartao(cb, r5, w, "search", *t["busca"]),
+        cartao(cb, r6, w, "cloud", *t["clima"]),
+        cartao(cb, r7, w, "wallet", *t["financas"]),
         seta([(ca + w, r2 + 52), (tronco, r2 + 52), (tronco, r4 + M), (ca + w, r4 + M)]),
-        seta([(ca + w, r2 + 52), (tronco, r2 + 52), (tronco, r4 + M), (cb, r4 + M)]),
-        seta([(ca + w, r2 + 52), (tronco, r2 + 52), (tronco, r5 + M), (cb, r5 + M)]),
-        seta([(tronco, r5 + M - 10), (tronco, r6 - 32)], MCP, 2.25, tracejada=True),
-        # o refresh token do Spotify mora em disco, do lado de ca (D21)
+        *[
+            seta([(ca + w, r2 + 52), (tronco, r2 + 52), (tronco, r + M), (cb, r + M)])
+            for r in (r4, r5, r6)
+        ],
+        seta([(ca + w, r2 + 52), (tronco, r2 + 52), (tronco, r7 + 22), (cb, r7 + 22)]),
+        seta([(cb, r7 + 52), (ca + w, r7 + 52)]),
+        # os tokens do Spotify e das financas moram em disco, do lado de ca (D21)
         selo(cb + w - 136, r4 - 12, 124, "key-round", t["token"], CINZA, "#ffffff"),
-        cartao(ca, r6, w, "banknote", *t["dinheiro"], tracejado=True),
-        cartao(cb, r6, w, "modelcontextprotocol", *t["mcp"], tracejado=True),
+        selo(cb + w - 136, r7 - 12, 124, "key-round", t["token"], CINZA, "#ffffff"),
         # fora do processo
-        cartao(cx, r1, w, "cloud", *t["x_nuvem"], tracejado=True),
-        cartao(cx, r3, w, "ollama", *t["x_ollama"]),
+        cartao(cx, r1, w, "cloud", *t["x_claude"]),
+        cartao(cx, r3, w, "cloud", *t["x_outros"], tracejado=True),
         cartao(cx, r4, w, "spotify", *t["x_spotify"]),
         cartao(cx, r5, w, "duckduckgo", *t["x_busca"]),
-        cartao(cx, r6, w, "wallet", *t["x_financas"], tracejado=True),
-        selo(cx + w - 78, r6 - 12, 66, "modelcontextprotocol", "MCP", MCP, "#fbefff"),
-        # o cliente de nuvem existe e tem teste; o provedor do outro lado nao foi escolhido
-        seta([(cb + w, r1 + M), (cx, r1 + M)], tracejada=True),
-        seta([(cb + w, r3 + M), (cx, r3 + M)]),
-        seta([(cb + w, r4 + M), (cx, r4 + M)]),
-        seta([(cb + w, r5 + M), (cx, r5 + M)]),
-        seta([(cb + w, r6 + M), (cx, r6 + M)], MCP, 2.25, tracejada=True),
-        texto(880, r1 + M - 8, "HTTPS", 12, CINZA, 500, "middle"),
-        texto(880, r3 + M - 8, "HTTP", 12, CINZA, 500, "middle"),
-        texto(880, r4 + M - 8, "HTTPS", 12, CINZA, 500, "middle"),
-        texto(880, r5 + M - 8, "HTTPS", 12, CINZA, 500, "middle"),
-        # legenda, no canto que sobrou
-        legenda(24, A - 96, REDE, 2.5, False, t["leg_rede"]),
-        legenda(24, A - 70, LOCAL, 1.75, True, t["leg_falta"]),
-        legenda(24, A - 44, MCP, 2.25, True, t["leg_mcp"]),
+        cartao(cx, r6, w, "cloud", *t["x_clima"]),
+        cartao(cx, r7, w, "wallet", *t["x_financas"]),
+        selo(cx + w - 78, r7 - 12, 66, "modelcontextprotocol", "MCP", MCP, "#fbefff"),
+        seta([(cb + w, r1 + M), (cx, r1 + M)]),
+        seta([(cb + w, r3 + M), (cx, r3 + M)], tracejada=True),
+        *[seta([(cb + w, r + M), (cx, r + M)]) for r in (r4, r5, r6)],
+        seta([(cb + w, r7 + M), (cx, r7 + M)], MCP, 2.25),
+        *[texto(fora, r + M - 8, "HTTPS", 12, CINZA, 500, "middle") for r in (r1, r4, r5, r6)],
+        legenda(290, A - 24, REDE, 2.5, False, t["leg_rede"]),
+        legenda(520, A - 24, LOCAL, 1.75, True, t["leg_opcao"]),
+        legenda(690, A - 24, MCP, 2.25, False, t["leg_mcp"]),
         "</svg>",
     ]
     return "\n".join(p) + "\n"
 
 
 # --------------------------------------------------------------------------
-# Figura 4: implantacao hoje
+# Figura 4: implantacao
 # --------------------------------------------------------------------------
 
-HOJE = {
+IMPLANTACAO = {
     "pt": {
-        "alt": "Implantação hoje: dispositivo, gateway e Ollama no mesmo PC",
-        "zona": "Um PC com Windows",
-        "zona_sub": "os dois processos e o modelo na mesma máquina · sem contêiner",
-        "device": ("device", "python -m device.main"),
-        "gateway": ("gateway", "uvicorn, sem contêiner"),
-        "rosto": ("Rosto", "aba do navegador"),
-        "ollama": ("Ollama local", "qwen3:8b"),
-        "ws": ("WebSocket", "localhost:8000"),
-        "busca": ("Busca na internet", "DuckDuckGo · Brave"),
+        "alt": "Implantação: a caixinha e o celular em casa, o gateway em contêiner numa VPS atrás de um proxy TLS",
+        "casa": "Em casa",
+        "casa_sub": "Wi-Fi de 2,4 GHz",
+        "vps": "VPS",
+        "vps_sub": "1 vCPU · 4 GB · docker compose",
+        "caixinha": ("Caixinha", "ESP32-S3 · firmware/"),
+        "celular": ("Celular", "navegador · /app"),
+        "echo": ("Echo ou PC", "Spotify Connect"),
+        "proxy": ("Caddy", "TLS · portas 80 e 443"),
+        "gateway": ("Gateway", "sem porta publicada"),
+        "volume": ("Volume gateway-data", "tokens · vozes · modelos"),
+        "claude": ("Claude Haiku", "API da Anthropic"),
+        "financas": ("App de finanças", "servidor MCP"),
+        "internet": ("Tempo e busca", "Open-Meteo · DuckDuckGo"),
         "spotify": ("Spotify", "Web API"),
-        "connect": ("Spotify Connect", "PC, celular ou Echo Dot"),
-        "musica": "a música sai aqui",
-        "nota": "só texto: é este fio que passa a cruzar a rede no alvo",
+        "ws": ("HTTPS · WSS", "com token"),
+        "musica": "a música sai aqui, e não na caixinha",
+        "github": ("GitHub", "o CI publica o firmware"),
+        "ota": "atualização pelo Wi-Fi",
     },
     "en": {
-        "alt": "Deployment today: device, gateway and Ollama on the same PC",
-        "zona": "One Windows PC",
-        "zona_sub": "both processes and the model on the same machine · no container",
-        "device": ("device", "python -m device.main"),
-        "gateway": ("gateway", "uvicorn, no container"),
-        "rosto": ("Face", "browser tab"),
-        "ollama": ("Local Ollama", "qwen3:8b"),
-        "ws": ("WebSocket", "localhost:8000"),
-        "busca": ("Web search", "DuckDuckGo · Brave"),
+        "alt": "Deployment: the desk box and the phone at home, the gateway container on a VPS behind a TLS proxy",
+        "casa": "At home",
+        "casa_sub": "2.4 GHz Wi-Fi",
+        "vps": "VPS",
+        "vps_sub": "1 vCPU · 4 GB · docker compose",
+        "caixinha": ("Desk box", "ESP32-S3 · firmware/"),
+        "celular": ("Phone", "browser · /app"),
+        "echo": ("Echo or PC", "Spotify Connect"),
+        "proxy": ("Caddy", "TLS · ports 80 and 443"),
+        "gateway": ("Gateway", "no published port"),
+        "volume": ("gateway-data volume", "tokens · voices · models"),
+        "claude": ("Claude Haiku", "Anthropic API"),
+        "financas": ("Finance app", "MCP server"),
+        "internet": ("Weather and search", "Open-Meteo · DuckDuckGo"),
         "spotify": ("Spotify", "Web API"),
-        "connect": ("Spotify Connect", "PC, phone or Echo Dot"),
-        "musica": "music comes out here",
-        "nota": "text only: this is the wire that crosses the network in the target",
+        "ws": ("HTTPS · WSS", "with a token"),
+        "musica": "music comes out here, not on the desk box",
+        "github": ("GitHub", "CI publishes the firmware"),
+        "ota": "over-the-air update",
     },
 }
 
 
-def implantacao_hoje(lingua: str) -> str:
-    t = HOJE[lingua]
-    w = 225
-    c1, c2, cx = 40, 415, 740
-    r1, r2 = 100, 225
-    e1, e2, e3 = 100, 196, 320           # a coluna de fora tem o seu proprio passo
-    zx, zw, zh = 20, 640, r2 + H + 20 - 30
-    L, A = cx + w + 20, e3 + H + 30
-    pista = 700                          # por onde desce a seta que nao sai reta
+def implantacao(lingua: str) -> str:
+    t = IMPLANTACAO[lingua]
+    w = 245
+    c1, c2, cx = 40, 480, 850
+    r1, r2, r3 = 110, 235, 390
+    e1, e2, e3, e4 = 70, 170, 270, 390
+    fundo = r3 + H + 20
+    r5 = fundo + 60
+    L, A = cx + w + 20, r5 + H + 25
+    vao = (c1 + w + 20 + c2 - 20) / 2
     p = [
         *abrir(L, A, t["alt"]),
-        # Sem logotipo do Windows: o Simple Icons nao o distribui mais, e
-        # desenhar a marca de alguem a mao nao e opcao.
-        zona(zx, 30, zw, zh, "monitor", t["zona"], t["zona_sub"]),
-        seta([(c1 + w, r1 + 25), (c2, r1 + 25)], REDE, 2.5),
-        seta([(c2, r1 + 50), (c1 + w, r1 + 50)], REDE, 2.5),
-        pilula_ws((c1 + w + c2) / 2, r1 + M, *t["ws"]),
-        cartao(c1, r1, w, "python", *t["device"]),
-        cartao(c2, r1, w, "fastapi", *t["gateway"]),
-        cartao(c1, r2, w, "smile", *t["rosto"]),
-        cartao(c2, r2, w, "ollama", *t["ollama"]),
-        seta([(c1 + 112, r1 + H), (c1 + 112, r2)]),
-        texto(c1 + 124, r1 + H + 30, "127.0.0.1:8080", 12, CINZA, 500),
-        seta([(c2 + 112, r1 + H), (c2 + 112, r2)]),
-        texto(c2 + 124, r1 + H + 30, "localhost:11434", 12, CINZA, 500),
-        # fora do PC
-        cartao(cx, e1, w, "duckduckgo", *t["busca"]),
-        cartao(cx, e2, w, "spotify", *t["spotify"]),
-        cartao(cx, e3, w, "speaker", *t["connect"]),
-        seta([(c2 + w, r1 + 25), (cx, r1 + 25)]),
-        seta([(c2 + w, r1 + 50), (pista, r1 + 50), (pista, e2 + M), (cx, e2 + M)]),
-        texto(pista, r1 + 17, "HTTPS", 12, CINZA, 500, "middle"),
-        # O Spotify nao toca no Ideraldinho: toca no aparelho Connect que
-        # estiver ativo na conta (D23).
-        seta([(cx + 112, e2 + H), (cx + 112, e3)]),
-        texto(cx + 100, e2 + H + 30, t["musica"], 12, CINZA, 500, "end"),
-        legenda(zx + 4, A - 40, REDE, 2.5, False, t["nota"]),
-        "</svg>",
-    ]
-    return "\n".join(p) + "\n"
-
-
-# --------------------------------------------------------------------------
-# Figura 5: implantacao alvo
-# --------------------------------------------------------------------------
-
-ALVO = {
-    "pt": {
-        "alt": "Implantação alvo: dispositivo na Raspberry Pi, gateway em contêiner numa VPS, LLM na nuvem",
-        "pi": "Raspberry Pi 5",
-        "pi_sub": "em casa · planejada",
-        "vps": "VPS",
-        "vps_sub": "planejada",
-        "device": ("device", "o mesmo código"),
-        "rosto": ("Rosto", "Chromium em kiosk"),
-        "raspotify": ("raspotify", "aparece como Ideraldinho"),
-        "falta": ["Ainda por escrever:", "botão GPIO · modo tradutor · ducking", "volume · embeddings no roteador"],
-        "ws": ("WebSocket", "wss · só texto"),
-        "proxy": ("Proxy TLS", "termina o wss://"),
-        "gateway": ("gateway em contêiner", "docker compose"),
-        "volume": ("Volume gateway-data", "tokens · fora da imagem"),
-        "nuvem": ("API de LLM na nuvem", "principal · a escolher"),
-        "ollama": ("Ollama de casa", "reserva · por túnel"),
-        "busca": ("Busca na internet", "DuckDuckGo · Brave"),
-        "financas": ("App de finanças", "gastos por voz"),
-        "spotify": ("Spotify", "Web API"),
-        "connect": "Spotify Connect · SPOTIFY_DEVICE casa pelo nome",
-        "leg_falta": "tracejado = planejado, ainda não existe",
-        "leg_existe": "linha cheia = já funciona hoje",
-    },
-    "en": {
-        "alt": "Target deployment: device on a Raspberry Pi, gateway container on a VPS, cloud LLM",
-        "pi": "Raspberry Pi 5",
-        "pi_sub": "at home · planned",
-        "vps": "VPS",
-        "vps_sub": "planned",
-        "device": ("device", "the same code"),
-        "rosto": ("Face", "Chromium in kiosk mode"),
-        "raspotify": ("raspotify", "shows up as Ideraldinho"),
-        "falta": ["Still to be written:", "GPIO button · translator mode · ducking", "volume · embeddings in the router"],
-        "ws": ("WebSocket", "wss · text only"),
-        "proxy": ("TLS proxy", "terminates wss://"),
-        "gateway": ("gateway container", "docker compose"),
-        "volume": ("gateway-data volume", "tokens · not in the image"),
-        "nuvem": ("Cloud LLM API", "primary · not chosen yet"),
-        "ollama": ("Home Ollama", "fallback · through a tunnel"),
-        "busca": ("Web search", "DuckDuckGo · Brave"),
-        "financas": ("Finance app", "expenses by voice"),
-        "spotify": ("Spotify", "Web API"),
-        "connect": "Spotify Connect · SPOTIFY_DEVICE matches by name",
-        "leg_falta": "dashed = planned, does not exist yet",
-        "leg_existe": "solid = already works today",
-    },
-}
-
-
-def implantacao_alvo(lingua: str) -> str:
-    t = ALVO[lingua]
-    w = 235
-    c1, c2, cx = 40, 465, 820
-    r1, r2, r3 = 110, 235, 360           # a Pi
-    v1, v2, v3 = 110, 280, 412           # a VPS; v2 alinha com o meio da coluna de fora
-    e1, e2, e3, e4, e5 = 96, 188, 280, 372, 464
-    pz, vz = (20, 275), (445, 275)       # x e largura de cada zona
-    fundo = 520                          # onde as duas zonas terminam
-    baixo = 556                          # a linha que da a volta por baixo, do Spotify ate a Pi
-    L, A = cx + w + 20, 610
-    vao = (pz[0] + pz[1] + vz[0]) / 2
-    # Cinco setas saem do mesmo cartao. Duas pistas verticais bastam para elas
-    # nao se cruzarem: as de fora (e1, e5) viram na pista de dentro.
-    dentro, fora = 745, 775
-    gy = v2 + M
-    p = [
-        *abrir(L, A, t["alt"]),
-        zona(pz[0], 30, pz[1], fundo - 30, "raspberrypi", t["pi"], t["pi_sub"], tracejada=True),
-        zona(vz[0], 30, vz[1], fundo - 30, "server", t["vps"], t["vps_sub"], tracejada=True),
-        # o WebSocket: o fio ja existe, o que muda e o endereco (GATEWAY_URL)
-        seta([(c1 + w, r1 + 25), (c2, r1 + 25)], REDE, 2.5),
-        seta([(c2, r1 + 50), (c1 + w, r1 + 50)], REDE, 2.5),
+        zona(20, 30, w + 40, fundo - 30, "monitor", t["casa"], t["casa_sub"]),
+        zona(c2 - 20, 30, w + 40, fundo - 30, "server", t["vps"], t["vps_sub"]),
+        # tudo que vem de casa entra pela mesma porta
+        seta([(c1 + w, r1 + M), (c2, r1 + M)], REDE, 2.5, dupla=True),
+        seta([(c1 + w, r2 + M), (c2 - 50, r2 + M), (c2 - 50, r1 + 56), (c2, r1 + 56)], REDE, 2.5, dupla=True),
         pilula_ws(vao, r1 + M, *t["ws"]),
-        # a Pi
-        cartao(c1, r1, w, "python", *t["device"], tracejado=True),
-        cartao(c1, r2, w, "smile", *t["rosto"], tracejado=True),
-        cartao(c1, r3, w, "speaker", *t["raspotify"], tracejado=True),
-        seta([(c1 + 117, r1 + H), (c1 + 117, r2)]),
-        linhas(c1, r3 + H + 28, t["falta"][:1], CINZA, "start", peso=600),
-        linhas(c1, r3 + H + 44, t["falta"][1:], CINZA, "start", 16, 400),
-        # a VPS
-        cartao(c2, v1, w, "lock", *t["proxy"], tracejado=True),
-        cartao(c2, v2, w, "docker", *t["gateway"], tracejado=True),
-        cartao(c2, v3, w, "hard-drive", *t["volume"], tracejado=True),
-        seta([(c2 + 117, v1 + H), (c2 + 117, v2)], tracejada=True),
-        seta([(c2 + 117, v2 + H), (c2 + 117, v3)], dupla=True),
+        cartao(c1, r1, w, "cpu", *t["caixinha"]),
+        cartao(c1, r2, w, "app-window", *t["celular"]),
+        cartao(c1, r3, w, "speaker", *t["echo"]),
+        cartao(c2, r1, w, "lock", *t["proxy"]),
+        cartao(c2, r2, w, "docker", *t["gateway"]),
+        cartao(c2, r3, w, "hard-drive", *t["volume"]),
+        seta([(c2 + 122, r1 + H), (c2 + 122, r2)]),
+        seta([(c2 + 122, r2 + H), (c2 + 122, r3)], dupla=True),
         # fora
-        cartao(cx, e1, w, "cloud", *t["nuvem"], tracejado=True),
-        cartao(cx, e2, w, "ollama", *t["ollama"]),
-        cartao(cx, e3, w, "duckduckgo", *t["busca"]),
-        cartao(cx, e4, w, "wallet", *t["financas"], tracejado=True),
-        selo(cx + w - 78, e4 - 12, 66, "modelcontextprotocol", "MCP", MCP, "#fbefff"),
-        cartao(cx, e5, w, "spotify", *t["spotify"]),
-        seta([(c2 + w, gy - 30), (dentro, gy - 30), (dentro, e1 + M), (cx, e1 + M)], tracejada=True),
-        seta([(c2 + w, gy - 15), (fora, gy - 15), (fora, e2 + M), (cx, e2 + M)], tracejada=True),
-        seta([(c2 + w, gy), (cx, gy)]),
-        seta([(c2 + w, gy + 15), (fora, gy + 15), (fora, e4 + M), (cx, e4 + M)], MCP, 2.25, tracejada=True),
-        seta([(c2 + w, gy + 30), (dentro, gy + 30), (dentro, e5 + M), (cx, e5 + M)]),
-        # O Spotify manda tocar no aparelho Connect chamado Ideraldinho, que so
-        # passa a existir quando o raspotify estiver na Pi (D23).
-        seta([(cx + 117, e5 + H), (cx + 117, baixo), (vao, baixo), (vao, r3 + M), (c1 + w, r3 + M)], tracejada=True),
-        rotulo((vao + cx + 117) / 2, baixo + 4, t["connect"]),
-        legenda(24, A - 20, LOCAL, 1.75, True, t["leg_falta"]),
-        legenda(360, A - 20, LOCAL, 1.75, False, t["leg_existe"]),
+        cartao(cx, e1, w, "cloud-cog", *t["claude"]),
+        cartao(cx, e2, w, "wallet", *t["financas"]),
+        cartao(cx, e3, w, "duckduckgo", *t["internet"]),
+        cartao(cx, e4, w, "spotify", *t["spotify"]),
+        selo(cx + w - 78, e2 - 12, 66, "modelcontextprotocol", "MCP", MCP, "#fbefff"),
+        seta([(c2 + w, r2 + 15), (775, r2 + 15), (775, e1 + M), (cx, e1 + M)]),
+        seta([(c2 + w, r2 + 29), (805, r2 + 29), (805, e2 + M), (cx, e2 + M)], MCP, 2.25),
+        seta([(c2 + w, r2 + 44), (805, r2 + 44), (805, e3 + M), (cx, e3 + M)]),
+        seta([(c2 + w, r2 + 59), (775, r2 + 59), (775, e4 + M), (cx, e4 + M)]),
+        # o Spotify manda tocar no aparelho Connect, e nao na caixinha (D23)
+        seta([(cx + 160, e4 + H), (cx + 160, fundo + 30), (c1 + 122, fundo + 30), (c1 + 122, r3 + H)]),
+        rotulo(c2 + 122, fundo + 34, t["musica"]),
+        # a caixinha se atualiza sozinha
+        cartao(c2, r5, w, "cloud", *t["github"]),
+        seta([(c2, r5 + M), (30, r5 + M), (30, r1 + M), (c1, r1 + M)]),
+        rotulo(vao - 80, r5 + M + 4, t["ota"]),
         "</svg>",
     ]
     return "\n".join(p) + "\n"
@@ -814,10 +877,10 @@ def implantacao_alvo(lingua: str) -> str:
 # Nome do arquivo (sem a lingua e a extensao) -> quem desenha.
 FIGURAS = {
     "arquitetura-alto-nivel": alto_nivel,
+    "arquitetura-caixinha": caixinha,
     "arquitetura-dispositivo": dispositivo,
     "arquitetura-gateway": gateway,
-    "implantacao-hoje": implantacao_hoje,
-    "implantacao-alvo": implantacao_alvo,
+    "implantacao": implantacao,
 }
 
 

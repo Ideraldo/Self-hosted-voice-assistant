@@ -1,11 +1,11 @@
 # Arquitetura em diagramas
 
 Os outros documentos contam a história em prosa. Este desenha a aplicação
-inteira: os dois processos, o caminho de um turno, o que passa pelo fio, a
+inteira: a caixinha, o gateway, o caminho de um turno, o que passa pelo fio, a
 máquina de estados, o laço de ferramentas e onde cada coisa roda.
 
 Os diagramas foram tirados do código, não dos outros documentos. Quando eu
-mudar `device/main.py`, `gateway/api/session.py` ou `common/messages.py`, é
+mudar `firmware/main/assistente.c`, `device/main.py`, `gateway/api/session.py` ou `common/messages.py`, é
 aqui que o desenho tem que mudar junto.
 
 Os desenhos de arquitetura e de implantação saem de
@@ -21,78 +21,74 @@ Decisões relacionadas: [D1](decisions.md), [D7](decisions.md),
 [D23](decisions.md), [D24](decisions.md), [D27](decisions.md),
 [D30](decisions.md).
 
-Tudo aqui roda num PC hoje. Não há Pi, não há VPS, e a seção
-[Implantação](#6-implantação-hoje-e-o-alvo) separa o que existe do que está
-planejado.
+**Há dois aparelhos, e eles são diferentes.** A **caixinha** (`firmware/`) é o que
+está na mesa: um ESP32-S3 que grava, toca e mostra o rosto, e deixa transcrição e
+voz com o gateway. O **dispositivo de PC** (`device/`) veio antes e continua
+valendo para desenvolver: transcreve e fala sozinho. As seções 2, 4, 7 e 8 são
+sobre o de PC; a caixinha tem o guia dela em [firmware.md](firmware.md). O gateway
+e o fio são os mesmos para os dois.
 
 ---
 
 ## Em uma tela
 
-Só os componentes e como se ligam: por onde a voz entra, o que fica em casa, o
-que vai para o gateway e quais serviços de fora ele alcança. Os diagramas
-seguintes abrem cada caixa.
+<img src="img/arquitetura-alto-nivel.pt.svg" alt="Arquitetura em alto nível: a caixinha manda a voz gravada ao gateway e recebe texto, conversa por um WebSocket só de texto e recebe cada frase em áudio. O gateway alcança o Claude Haiku, o Spotify, o app de finanças por MCP, a previsão do tempo e a busca. O celular usa os mesmos três endereços." width="100%">
 
-<img src="img/arquitetura-alto-nivel.pt.svg" alt="Arquitetura em alto nível: a voz entra no dispositivo, comandos conhecidos ficam locais, todo o resto cruza um WebSocket só de texto até o gateway, que alcança o LLM, o Spotify e a busca" width="100%">
+**O que notar.**
 
-**O que notar.** Um comando conhecido — timer, alarme, hora — nunca sai do
-dispositivo. Todo o resto sobe como texto e volta como texto: o áudio não cruza
-a rede em nenhum dos dois sentidos. E só o gateway fala com serviços de fora.
-
-A caixa tracejada é a única ligação que ainda não está de ponta a ponta: o
-cliente MCP existe e é testado contra um servidor falso; as ferramentas de
-gasto por voz em cima dele são o próximo passo
-([próximos passos](proximos-passos.md)).
+- **Antes do nome, nenhum som sai da caixinha.** Quem reconhece "Ideraldinho" é a
+  placa.
+- **O áudio cruza a rede, mas só até o meu gateway** ([D33](decisions.md)). Os
+  serviços de fora recebem só texto.
+- **Timer e alarme moram no aparelho.** O gateway entende o pedido e devolve um
+  `tool_call`; quem guarda e toca é a placa, com ou sem internet.
+- Só o gateway fala com serviços de fora, e é nele que ficam os segredos.
 
 ---
 
 ## 1. Visão geral
 
-Os dois processos abertos, módulo por módulo. O subtítulo de cada cartão é o
-arquivo onde ele mora. São duas figuras porque numa só o texto ficaria pequeno
-demais para ler; o que as liga é o WebSocket, que aparece nas duas.
+Cada lado aberto, módulo por módulo. O subtítulo de cada cartão é o arquivo onde
+ele mora.
 
-**O dispositivo:**
+**A caixinha:**
+
+<img src="img/arquitetura-caixinha.pt.svg" alt="Os módulos do firmware: microfones, palavra de ativação, fim da fala, ciclo do turno, rosto, timers e alarmes guardados na memória, a única saída para o gateway, voz da resposta, alto-falante, bateria e botões, primeira configuração e atualização" width="100%">
+
+**O dispositivo de PC:**
 
 <img src="img/arquitetura-dispositivo.pt.svg" alt="Os módulos do processo do dispositivo: microfone, wake word, STT, roteador de nível 0, serviços locais com SQLite e agendador, TTS, alto-falante, máquina de estados, servidor do rosto e o GatewayClient, que é a única saída para o gateway" width="100%">
 
 **O gateway:**
 
-<img src="img/arquitetura-gateway.pt.svg" alt="Os módulos do processo do gateway: a Session com o histórico e os tempos, o provedor de LLM com reserva, as ferramentas de agenda, música e busca, o grupo ainda não ligado dos gastos por voz, e os serviços de fora que cada um alcança" width="100%">
+<img src="img/arquitetura-gateway.pt.svg" alt="Os módulos do gateway: a Session com o histórico e os tempos, o LLM com reserva opcional, transcrição, voz, e as ferramentas de agenda, música, busca, tempo e finanças, com o serviço de fora que cada uma alcança" width="100%">
 
-As convenções são as mesmas da figura de cima: seta preta é chamada local ou
-HTTP comum, seta azul grossa é o que cruza a rede, roxo é MCP, e tracejado é o
-que ainda não está ligado de ponta a ponta.
+Seta preta é chamada local ou HTTPS comum, azul grossa é o que cruza a rede entre
+aparelho e gateway, roxo é MCP, e tracejado é opcional.
 
 O que notar:
 
-- **Tudo dentro da zona do dispositivo funciona sem rede nenhuma.** Microfone,
+- **No dispositivo de PC, tudo dentro da zona funciona sem rede nenhuma.** Microfone,
   wake word, STT, roteador, timers e alarmes, TTS e rosto estão todos no mesmo
   processo. É por isso que ele liga e responde "que horas são" com o gateway
   desligado (D17).
-- **O gateway precisa do LLM, mas não necessariamente da internet:** hoje o
-  Ollama roda na mesma máquina. Spotify e busca, esses sim, são internet. Só o
-  gateway fala com eles; o segredo do Spotify mora em `gateway/data/` e nunca
-  desce (D21).
-- **As setas azuis são a única coisa que cruza a rede** entre os dois
-  processos: um WebSocket, com mensagens JSON de texto — os sete tipos escritos
-  ao lado da pílula. O áudio nasce e morre no dispositivo (D7, D13). Se chegar
-  um frame binário, os dois lados reclamam em vez de tocar.
+- **Só o gateway alcança serviços de fora.** Os tokens do Spotify e das finanças
+  moram em `gateway/data/` e nunca descem (D21).
+- **O WebSocket leva só texto**, nos sete tipos escritos ao lado da pílula. Se
+  chegar um frame binário, os dois lados reclamam. O áudio da caixinha e da página
+  vai à parte, por `POST /stt` e `POST /tts`, com o mesmo token; o dispositivo de
+  PC não usa nenhum dos dois.
 - O `tool_call` volta pelo mesmo WebSocket e termina em `local/`, o mesmo
   código que o roteador de regex usa (D18). No gateway, `device_tools.py` só
   declara essas ferramentas: quem executa é o dispositivo.
-- **O wake word tem um atalho por cima.** É o caminho padrão
+- **No PC, o wake word tem um atalho por cima.** É o caminho padrão
   (`WAKE_ENABLED=0`) e também a janela de continuação: depois de uma pergunta
   do aparelho, ele ouve por 8 s sem exigir o nome (seção 4).
-- **O LLM é um provedor, ou dois em fila.** Sem `LLM_FALLBACK_PROVIDER`, a
-  Session fala com um cliente só — hoje, o do Ollama. Com reserva configurado,
-  `fallback.py` tenta o principal e passa ao outro se ele não começar a
-  responder a tempo. A seta para a nuvem é tracejada porque o cliente existe e
-  é testado contra servidor falso, mas nenhum provedor foi escolhido e medido.
-- **O grupo roxo tracejado existe e tem teste, mas a Session ainda não o
-  chama.** `mcp_client.py` é o transporte MCP e `dinheiro.py` é o parser de
-  valores e datas; as ferramentas de gasto por voz que juntam os dois são o
-  próximo passo ([próximos passos](proximos-passos.md)).
+- **O LLM é um provedor, ou dois em fila.** No ar está só o Claude Haiku, pelo
+  cliente nativo. Com `LLM_FALLBACK_PROVIDER`, `fallback.py` passa ao outro se o
+  principal não começar a responder a tempo.
+- **Nas finanças, o modelo propõe e o código grava.** `lancar.py` lê o valor de
+  volta, e só um "sim" dito a essa frase grava, sem passar pelo modelo.
 
 ### Onde mora cada coisa
 
@@ -114,7 +110,11 @@ O que notar:
 | Laço do turno | `device/main.py` | amarra tudo acima; `executar_ferramenta` |
 | `/ws` + Session | `gateway/main.py`, `gateway/api/session.py` | autenticação, turno, laço de ferramentas |
 | Conversation | `gateway/conversation/history.py` | prompt de sistema e histórico aparado por turno inteiro |
-| LLMProvider | `gateway/llm/base.py`, `ollama.py`, `openai_compat.py`, `fallback.py` | interface, Ollama em streaming, APIs no formato da OpenAI, e a queda para o reserva |
+| LLMProvider | `gateway/llm/base.py`, `anthropic.py`, `openai_compat.py`, `ollama.py`, `fallback.py` | interface, um cliente por formato de API, e a queda para o reserva |
+| Transcrição | `gateway/stt/ouvido.py` | faster-whisper, para a caixinha e a página |
+| Voz | `gateway/tts/voz.py` | Piper, com a voz treinada |
+| Tempo e relógio | `gateway/tools/clima.py` | Open-Meteo, e a data de hoje, que o modelo não sabe |
+| Página do celular | `gateway/web/index.html` | servida em `/app` |
 | device_tools | `gateway/tools/device_tools.py` | declara as 4 ferramentas de agenda e quais são terminais |
 | spotify | `gateway/tools/spotify.py`, `spotify_auth.py` | 11 ferramentas de música, token e escopo |
 | search | `gateway/tools/search.py` | `buscar_na_internet`, DuckDuckGo, Brave, leitor de página |
@@ -122,14 +122,14 @@ O que notar:
 | Finanças | `gateway/tools/financas.py` | perguntas ao Rui Finance, só leitura; período, filtro e soma são do código |
 | Lançar gasto | `gateway/tools/lancar.py` | o modelo propõe; leitura de volta, "sim" e escrita são do código |
 | Na placa | `gateway/tools/caixinha_tools.py`, `firmware/main/tarefas.c` | timer, alarme, lembrete e atualização por Wi-Fi |
-| Dinheiro falado | `gateway/tools/dinheiro.py` | valor, data e confirmação por extenso, só funções puras; ainda não ligado à Session |
+| Dinheiro falado | `gateway/tools/dinheiro.py` | valor, data e confirmação por extenso, só funções puras |
 | Tempos do turno | `gateway/timing.py` | marca e loga cada etapa |
 | Contrato | `common/messages.py`, `common/serialization.py` | os tipos de mensagem e o JSON |
-| Contêiner | `gateway/Dockerfile`, `gateway/docker-compose.yml` | rodou em Linux em 21/11/2026 e roda no CI a cada push; falta a VPS e o modelo real (D16) |
+| Contêiner | `gateway/Dockerfile`, `docker-compose.prod.yml`, `Caddyfile` | roda na VPS atrás do Caddy; o CI sobe o mesmo compose a cada push |
 
 ---
 
-## 2. O pipeline de um turno no dispositivo
+## 2. O pipeline de um turno no dispositivo de PC
 
 ```mermaid
 flowchart TD
@@ -211,7 +211,7 @@ sequenceDiagram
     actor P as Pessoa
     participant D as Dispositivo
     participant G as Gateway (Session)
-    participant L as LLM (Ollama)
+    participant L as LLM
     participant W as Buscador
 
     Note over D,G: Aperto de mão, uma vez por conexão
@@ -224,7 +224,7 @@ sequenceDiagram
     D->>G: utterance (text)
     G-->>D: state thinking
     G-->>D: transcript role=user (eco)
-    G->>L: POST /api/chat (histórico + ferramentas)
+    G->>L: pedido (histórico + ferramentas)
     L-->>G: tool_calls criar_timer (segundos 5400)
     G-->>D: tool_call (id, name, args)
     Note over D: executar_ferramenta<br/>grava no SQLite<br/>acorda o agendador
@@ -241,12 +241,12 @@ sequenceDiagram
     D->>G: utterance (text)
     G-->>D: state thinking
     G-->>D: transcript role=user (eco)
-    G->>L: POST /api/chat, rodada 1
+    G->>L: pedido, rodada 1
     L-->>G: tool_calls buscar_na_internet (consulta)
     G->>W: busca, 5 resultados
     W-->>G: títulos e trechos
     Note over G: histórico guarda<br/>tool_call + resultado<br/>busca não é terminal
-    G->>L: POST /api/chat, rodada 2
+    G->>L: pedido, rodada 2
     loop a cada frase que o LLM completa
         L-->>G: pedaços de texto
         G-->>D: state speaking (só na 1a frase)
@@ -282,7 +282,7 @@ O que notar:
 
 ---
 
-## 4. Máquina de estados do dispositivo
+## 4. Máquina de estados do dispositivo de PC
 
 A tabela `ALLOWED` de `device/state.py`, com quem dispara cada transição hoje.
 
@@ -314,9 +314,9 @@ O que notar:
   (8 s) sem exigir o nome. A resposta vai para quem perguntou: se foi o
   gateway, sobe direto, sem passar pelo roteador de nível 0 — senão um
   "cancela" cancelaria um timer. Silêncio na janela, e ele volta a esperar o
-  nome sem dizer nada. Quem liga a janela é o código que sabe que perguntou;
-  um "?" no texto do modelo não basta, ou cada "posso ajudar em mais alguma
-  coisa?" deixaria o microfone aberto.
+  nome sem dizer nada. Quem liga a janela é o código que sabe que perguntou,
+  ou uma resposta do modelo que termina em pergunta: até três seguidas
+  (`REABRIR_EM_PERGUNTA`), e nunca para um "posso ajudar em mais alguma coisa?".
 - **`SPEAKING → LISTENING` está na tabela e ninguém usa.** É a porta do
   barge-in; hoje o microfone descarta o que entrou enquanto o aparelho falava.
 - **Emoção é um segundo eixo, não um estado.** `set_emotion` muda o humor sem
@@ -377,8 +377,8 @@ flowchart TD
 
 O que notar:
 
-- **O despacho é por nome, em três ramos.** Busca e Spotify executam no
-  gateway; tudo o mais vira `tool_call` e atravessa o fio. Uma ferramenta que o
+- **O despacho é por nome.** Busca, Spotify, tempo e finanças executam no
+  gateway (o desenho mostra os dois primeiros; os outros seguem o mesmo caminho); tudo o mais vira `tool_call` e atravessa o fio. Uma ferramenta que o
   modelo inventou cai no terceiro ramo, e é o dispositivo que responde
   "ferramenta desconhecida".
 - **Terminal quer dizer "a frase já está pronta".** As quatro de agenda
@@ -414,44 +414,29 @@ O que notar:
 
 ---
 
-## 6. Implantação: hoje e o alvo
+## 6. Implantação
 
-Dois desenhos. No segundo, borda tracejada quer dizer **planejado, não existe
-ainda** — e lá quase tudo é tracejado. Linha cheia é o que já funciona hoje:
-as setas cheias do segundo desenho são caminhos de código que não mudam com a
-mudança de máquina.
-
-**Hoje:**
-
-<img src="img/implantacao-hoje.pt.svg" alt="Implantação hoje: num único PC com Windows rodam o processo do dispositivo, o gateway via uvicorn e o Ollama local; o gateway alcança a busca e o Spotify pela internet, e a música sai no aparelho Spotify Connect que estiver ativo" width="100%">
-
-**O alvo:**
-
-<img src="img/implantacao-alvo.pt.svg" alt="Implantação alvo: o dispositivo numa Raspberry Pi com o rosto em kiosk e o raspotify; o gateway em contêiner numa VPS atrás de um proxy TLS; uma API de LLM na nuvem como principal e o Ollama de casa como reserva por túnel; o app de finanças por MCP; e o Spotify tocando na Pi pelo nome" width="100%">
+<img src="img/implantacao.pt.svg" alt="Implantação: em casa, a caixinha, o celular e uma Echo ou PC para a música; na VPS, o Caddy na frente do contêiner do gateway e um volume com tokens, vozes e modelos; o GitHub publica o firmware que a caixinha baixa" width="100%">
 
 O que notar:
 
-- **Migrar é trocar `GATEWAY_URL`.** O dispositivo conhece um endereço só, e
-  nenhum import cruza de `device/` para `gateway/`. O contêiner copia apenas
-  `common/` e `gateway/`.
-- **O contêiner já rodou, mas não aqui** (D16): em Linux, em 21/11/2026, e no
-  CI a cada push. No PC o gateway continua subindo com `uvicorn`. O compose
-  resolve o Ollama por `host.docker.internal` e guarda o token do Spotify num
-  volume. Falta a VPS, e falta o modelo de verdade do outro lado.
-- **A música hoje não sai do Ideraldinho.** `SPOTIFY_DEVICE=Ideraldinho` não
-  casa com nenhum aparelho, então a escolha cai para o que estiver ativo na
-  conta. Quando o raspotify existir na Pi com esse nome, a mesma configuração
-  passa a tocar nela (D23).
-- **Não existe ainda:** a Pi, a VPS e o proxy TLS na frente dela, um LLM de
-  nuvem escolhido e medido (o cliente existe, testado só contra servidor
-  falso), o túnel que deixa o Ollama de casa de reserva, o botão GPIO,
-  o modo tradutor, ducking, volume e a similaridade por embeddings no roteador.
-  A lista do que espera hardware está no fim do
-  [diário de bordo](diario-de-bordo.md).
+- **Uma porta de entrada só.** O Caddy termina o TLS e repassa `/ws`, `/stt`,
+  `/tts`, `/app` e `/health`; o resto é 404. O gateway não publica porta nenhuma, e
+  se recusa a subir com token fraco ([deploy-vps.md](deploy-vps.md)).
+- **O volume é o que não pode sumir:** os tokens do Spotify e das finanças, a voz
+  treinada e o modelo de transcrição. Recriar o contêiner não o apaga.
+- **A música não sai da caixinha.** O Spotify toca num aparelho Connect: a Echo, o
+  PC ou o celular (D23).
+- **A caixinha se atualiza pela release do GitHub**, que o CI publica a cada mudança
+  na `main`.
+- **Num PC só, para desenvolver:** `uvicorn` para o gateway, `python -m device.main`
+  para o aparelho e o Ollama como modelo, tudo em `localhost`.
+- **A Raspberry Pi do plano original saiu do caminho** ([D33](decisions.md)).
+  `device/` ainda rodaria numa.
 
 ---
 
-## 7. Timers e alarmes: o caminho que não depende de nada
+## 7. Timers e alarmes no PC: o caminho que não depende de nada
 
 O nível 0 sozinho, com o agendador. É a parte que tem que funcionar com a
 internet caída.
@@ -503,7 +488,7 @@ O que notar:
 
 ---
 
-## 8. Quando o fio cai
+## 8. Quando o fio cai, no PC
 
 `GatewayClient` em `device/ws_client.py`.
 
