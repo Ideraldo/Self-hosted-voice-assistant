@@ -166,6 +166,7 @@ async def conversar(frases: list[str], pecas: dict) -> SocketDeConversa:
 
 async def main() -> int:
     from gateway import main as g
+    from gateway.metricas import metricas
 
     logging.getLogger().setLevel(logging.ERROR)
     pecas = {"llm": g.llm, "search": g.search, "leitor": g.leitor, "clima": g.clima, "financas": g.financas,
@@ -187,6 +188,7 @@ async def main() -> int:
                 print(f"    [!] {'; '.join(achados)}")
     print(f"\n{total - ruins} de {total} sem problema ({g.descrever_llm(g.config.llm)})")
     print(f"{palavras / total:.0f} palavras por resposta; {perguntas} terminam em pergunta")
+    print(f"esta rodada custou US$ {metricas.gasto_total:.4f}")
     esperas.sort()
     if esperas:
         print(f"primeira frase pronta: metade em até {esperas[len(esperas) // 2]:.2f}s, "

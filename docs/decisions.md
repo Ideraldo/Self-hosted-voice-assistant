@@ -1808,3 +1808,28 @@ caso. Por isso religa a 90% do caminho, acerta pela internet e dorme de novo.
 
 **Ainda não medido:** quanto a noite gasta agora. A tela, os codecs e o próprio chip
 de energia continuam alimentados, e quanto isso soma só a placa diz.
+
+---
+
+## D36: Observabilidade própria, num arquivo, sem guardar o que foi dito
+
+**O que se queria, em 24/12/2026:** saber quanto custa, onde demora, o que falha e se
+a qualidade caiu, sem entrar na VPS. O guia completo: [observabilidade.md](observabilidade.md).
+
+**Por que não Langfuse, Grafana ou OpenTelemetry.** São a escolha certa para um time
+com muitos serviços. Aqui há um aparelho, um processo e um núcleo de CPU que já é
+disputado pelo Whisper. Os conceitos (rastro, pedido, versão, eval) são os mesmos, e
+o formato por linha permite exportar depois.
+
+**Por que medir dentro do provedor.** É o único ponto por onde todo pedido passa,
+inclusive o aquecimento e a resposta interrompida, que são cobrados e ninguém ouve.
+
+**Por que não guardar as conversas.** É um microfone num quarto. Fica o número; o
+texto só existe no log do contêiner, que some a cada atualização.
+
+**O limite diário** (`LIMITE_DIARIO_USD`, 0,50) não serve para economizar: o uso normal
+fica muito abaixo. É um disjuntor para um defeito que chame o modelo sem parar.
+Respostas já começadas terminam, então o gasto pode passar um pouco dele.
+
+**Os evals** usam ferramentas de mentira e um juiz conferido contra gabarito. Não
+rodam no CI: precisariam da chave da API lá, e gastam a cada rodada.

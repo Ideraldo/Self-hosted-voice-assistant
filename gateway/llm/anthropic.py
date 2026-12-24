@@ -27,6 +27,7 @@ prova é a bancada (`lab/run_llm.py`), com chave.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -34,8 +35,10 @@ from typing import Any, AsyncIterator
 
 import httpx
 
+from gateway.custos import LimiteDeGasto
 from gateway.llm.base import Delta, Message, Tool
 from gateway.llm.openai_compat import ErroHTTP
+from gateway.metricas import metricas, turno_atual
 
 log = logging.getLogger("ideraldinho.llm")
 
@@ -61,6 +64,26 @@ CONEXAO_PARADA_S = 600.0
 
 #: Usado há menos que isto, não há o que aquecer.
 QUENTE_S = 45.0
+
+
+#: Contador da API para o nome usado aqui.
+CONTADORES = (
+    ("input_tokens", "entrada"),
+    ("cache_read_input_tokens", "cache_lido"),
+    ("cache_creation_input_tokens", "cache_escrito"),
+    ("output_tokens", "saida"),
+)
+
+
+def _somar_entrada(uso: dict[str, int]) -> dict[str, int]:
+    """A API conta a entrada **sem** o cache; aqui `entrada` é o pedido inteiro."""
+    return {**uso, "entrada": sum(uso.get(k, 0) for k in ("entrada", "cache_lido", "cache_escrito"))}
+
+
+def _versao(corpo: dict[str, Any]) -> str:
+    """Código curto do prompt e das ferramentas: muda se uma vírgula mudar."""
+    fixo = json.dumps([corpo.get("system"), corpo.get("tools")], sort_keys=True)
+    return hashlib.sha256(fixo.encode()).hexdigest()[:7]
 
 
 def _blocos(message: Message) -> list[dict[str, Any]]:
@@ -168,6 +191,8 @@ class AnthropicProvider:
             corpo = self._corpo(history, tools or [])
             self._prefixo = {k: corpo[k] for k in ("system", "tools") if k in corpo}
         agora = time.monotonic()
+        if metricas.estourou():
+            return
         if not self._aquece or self._prefixo is None or agora - self._usado_em < QUENTE_S:
             return
         self._usado_em = agora
@@ -188,7 +213,11 @@ class AnthropicProvider:
             self._aquece = False
             log.warning("o modelo nao aceita aquecimento: %s", self._sem_chave(r.text[:300]))
         elif r.status_code < 400:
-            log.info("modelo aquecido em %.0f ms", (time.monotonic() - agora) * 1000)
+            ms = (time.monotonic() - agora) * 1000
+            log.info("modelo aquecido em %.0f ms", ms)
+            contas = r.json().get("usage") or {}
+            uso = _somar_entrada({para: contas[de] for de, para in CONTADORES if contas.get(de) is not None})
+            metricas.llm(self._model, "aquecer", uso, ms, None, prompt=_versao(corpo))
 
     def _sem_chave(self, texto: str) -> str:
         return texto.replace(self._api_key, "***") if self._api_key else texto
@@ -225,96 +254,113 @@ class AnthropicProvider:
         history: list[Message],
         tools: list[Tool],
     ) -> AsyncIterator[Delta]:
+        # Antes de sair o pedido: depois, o dinheiro já foi.
+        if metricas.estourou():
+            raise LimiteDeGasto("limite de gasto do dia")
+        turno, comeco, contado, parou = turno_atual.get(), time.monotonic(), False, None
+
         payload = self._corpo(history, tools)
         self._prefixo = {k: payload[k] for k in ("system", "tools") if k in payload}
         self._usado_em = time.monotonic()
         uso: dict[str, int] = {}
         pensando_desde = 0.0
 
+        def contar(fim: str | None) -> None:
+            nonlocal contado
+            if contado or "entrada" not in uso:
+                return
+            contado = True
+            metricas.llm(
+                self._model, "conversa", _somar_entrada(uso), (time.monotonic() - comeco) * 1000,
+                turno, prompt=_versao(payload), fim=fim,
+            )
+
         # Bloco em andamento por índice: só os `tool_use` interessam aqui.
         chamadas: dict[int, dict[str, Any]] = {}
         terminou = False
 
-        async with self._client.stream("POST", self._url, json=payload) as response:
-            if response.status_code >= 400:
-                corpo = (await response.aread()).decode("utf-8", "replace")
-                trecho = self._sem_chave(" ".join(corpo.split())[:300])
-                raise ErroHTTP(
-                    response.status_code,
-                    f"HTTP {response.status_code} de {self._url}: {trecho}",
-                )
-
-            async for line in response.aiter_lines():
-                # O tipo do evento vem repetido dentro do JSON, então a linha
-                # `event:` não precisa ser lida.
-                if not line.startswith("data:"):
-                    continue
-                evento = json.loads(line[5:].strip())
-                tipo = evento.get("type")
-
-                if tipo == "error":
-                    # Erro depois do 200 (sobrecarga, por exemplo): o fluxo já
-                    # tinha começado.
-                    raise RuntimeError(
-                        self._sem_chave(f"erro no fluxo: {evento.get('error')}"[:300])
+        try:
+            async with self._client.stream("POST", self._url, json=payload) as response:
+                if response.status_code >= 400:
+                    corpo = (await response.aread()).decode("utf-8", "replace")
+                    trecho = self._sem_chave(" ".join(corpo.split())[:300])
+                    raise ErroHTTP(
+                        response.status_code,
+                        f"HTTP {response.status_code} de {self._url}: {trecho}",
                     )
 
-                if tipo in ("message_start", "message_delta"):
-                    # `message_start` traz a entrada; `message_delta`, o total
-                    # final da saída.
-                    contas = evento.get("usage") or (evento.get("message") or {}).get("usage") or {}
-                    for de, para in (
-                        ("input_tokens", "entrada"),
-                        ("cache_read_input_tokens", "cache_lido"),
-                        ("cache_creation_input_tokens", "cache_escrito"),
-                        ("output_tokens", "saida"),
-                    ):
-                        if contas.get(de) is not None:
-                            uso[para] = contas[de]
+                async for line in response.aiter_lines():
+                    # O tipo do evento vem repetido dentro do JSON, então a linha
+                    # `event:` não precisa ser lida.
+                    if not line.startswith("data:"):
+                        continue
+                    evento = json.loads(line[5:].strip())
+                    tipo = evento.get("type")
 
-                elif tipo == "content_block_stop" and pensando_desde:
-                    ms = round((time.monotonic() - pensando_desde) * 1000)
-                    uso["pensou_ms"] = uso.get("pensou_ms", 0) + max(ms, 1)
-                    pensando_desde = 0.0
+                    if tipo == "error":
+                        # Erro depois do 200 (sobrecarga, por exemplo): o fluxo já
+                        # tinha começado.
+                        raise RuntimeError(
+                            self._sem_chave(f"erro no fluxo: {evento.get('error')}"[:300])
+                        )
 
-                elif tipo == "content_block_start":
-                    bloco = evento.get("content_block") or {}
-                    if bloco.get("type") in ("thinking", "redacted_thinking"):
-                        pensando_desde = time.monotonic()
-                    if bloco.get("type") == "tool_use":
-                        chamadas[evento.get("index", len(chamadas))] = {
-                            "id": bloco.get("id"),
-                            "name": bloco.get("name"),
-                            "arguments": "",
-                        }
-                    # Bloco `text` pode já trazer texto; `thinking` é rascunho.
-                    elif bloco.get("type") == "text" and bloco.get("text"):
-                        yield Delta(text=bloco["text"])
+                    if tipo in ("message_start", "message_delta"):
+                        # `message_start` traz a entrada; `message_delta`, o total
+                        # final da saída.
+                        contas = evento.get("usage") or (evento.get("message") or {}).get("usage") or {}
+                        parou = (evento.get("delta") or {}).get("stop_reason") or parou
+                        for de, para in CONTADORES:
+                            if contas.get(de) is not None:
+                                uso[para] = contas[de]
 
-                elif tipo == "content_block_delta":
-                    delta = evento.get("delta") or {}
-                    # Só `text_delta` vira fala. `thinking_delta` e
-                    # `signature_delta` são rascunho, e rascunho não vira fala
-                    # (D20).
-                    if delta.get("type") == "text_delta" and delta.get("text"):
-                        yield Delta(text=delta["text"])
-                    elif delta.get("type") == "input_json_delta":
-                        chamada = chamadas.get(evento.get("index"))
-                        if chamada is not None:
-                            chamada["arguments"] += delta.get("partial_json") or ""
+                    elif tipo == "content_block_stop" and pensando_desde:
+                        ms = round((time.monotonic() - pensando_desde) * 1000)
+                        uso["pensou_ms"] = uso.get("pensou_ms", 0) + max(ms, 1)
+                        pensando_desde = 0.0
 
-                elif tipo == "message_stop":
-                    terminou = True
+                    elif tipo == "content_block_start":
+                        bloco = evento.get("content_block") or {}
+                        if bloco.get("type") in ("thinking", "redacted_thinking"):
+                            pensando_desde = time.monotonic()
+                        if bloco.get("type") == "tool_use":
+                            chamadas[evento.get("index", len(chamadas))] = {
+                                "id": bloco.get("id"),
+                                "name": bloco.get("name"),
+                                "arguments": "",
+                            }
+                        # Bloco `text` pode já trazer texto; `thinking` é rascunho.
+                        elif bloco.get("type") == "text" and bloco.get("text"):
+                            yield Delta(text=bloco["text"])
+
+                    elif tipo == "content_block_delta":
+                        delta = evento.get("delta") or {}
+                        # Só `text_delta` vira fala. `thinking_delta` e
+                        # `signature_delta` são rascunho, e rascunho não vira fala
+                        # (D20).
+                        if delta.get("type") == "text_delta" and delta.get("text"):
+                            yield Delta(text=delta["text"])
+                        elif delta.get("type") == "input_json_delta":
+                            chamada = chamadas.get(evento.get("index"))
+                            if chamada is not None:
+                                chamada["arguments"] += delta.get("partial_json") or ""
+
+                    elif tipo == "message_stop":
+                        terminou = True
+        except BaseException:
+            # Interrompida, a resposta é cobrada do mesmo jeito. A saída aqui é a
+            # que a API já tinha contado, menor que a real.
+            contar("interrompida")
+            raise
 
         # Sem `message_stop` o fluxo foi cortado no meio: meia chamada não se
         # executa, e meia resposta não se dá por inteira.
         if not terminou:
+            contar("cortada")
             raise RuntimeError("o fluxo terminou antes do fim da resposta")
 
+        contar(parou)
         if "entrada" in uso:
-            # A entrada que conta é a inteira: o cache é parte dela.
-            uso["entrada"] = sum(uso.get(k, 0) for k in ("entrada", "cache_lido", "cache_escrito"))
-            yield Delta(uso=uso)
+            yield Delta(uso=_somar_entrada(uso))
 
         if not chamadas:
             return

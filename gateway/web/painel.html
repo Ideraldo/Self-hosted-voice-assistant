@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Ideraldinho: painel</title>
+<style>
+:root{color-scheme:light;--fundo:#f4f5f6;--carta:#fff;--tinta:#191919;--fraca:#666;--linha:#e3e5e8;--serie:#257de0;--clara:#cce3fd;--ruim:#b3261e}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--fundo:#0f1011;--carta:#191919;--tinta:#efefef;--fraca:#9c9c9c;--linha:#2e2f31;--serie:#338ced;--clara:#1c3a5a;--ruim:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fundo);color:var(--tinta);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:20px 16px 60px}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between;margin-bottom:16px}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 2px}
+p{margin:0 0 12px;color:var(--fraca);font-size:13px;max-width:70ch}
+select{font:inherit;padding:6px 10px;border:1px solid var(--linha);border-radius:8px;background:var(--carta);color:inherit}
+section{background:var(--carta);border:1px solid var(--linha);border-radius:12px;padding:16px;margin-top:14px;min-width:0}
+.numeros{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,42%),1fr));gap:14px}
+.numeros section{margin:0}.rotulo{color:var(--fraca);font-size:13px}.valor{font-size:clamp(19px,5.4vw,26px);white-space:nowrap;font-weight:600;line-height:1.3}
+.rola{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:7px 14px 7px 0;border-top:1px solid var(--linha);vertical-align:top}
+th{color:var(--fraca);font-weight:500;border:0;white-space:nowrap}
+.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.barras{display:flex;align-items:flex-end;gap:2px;height:140px;border-bottom:1px solid var(--linha)}
+.barras button{flex:1;min-width:0;justify-content:center;height:100%;padding:0;border:0;background:none;display:flex;align-items:flex-end;cursor:default}
+.barras i{display:block;width:100%;max-width:44px;background:var(--serie);border-radius:4px 4px 0 0}
+.barras button:hover i,.barras button:focus-visible i{opacity:.75}
+.pontas{display:flex;justify-content:space-between;color:var(--fraca);font-size:12px;margin-top:4px}
+.trilho{position:relative;height:14px;min-width:200px}
+.trilho b,.trilho u{position:absolute;left:0;top:0;height:14px;border-radius:0 4px 4px 0}
+.trilho u{background:var(--clara)}.trilho b{background:var(--serie)}
+.ruim{color:var(--ruim)}
+#dica{position:fixed;pointer-events:none;background:var(--tinta);color:var(--carta);padding:5px 9px;border-radius:7px;font-size:13px;display:none;z-index:9}
+@media (max-width:600px){.trilho{min-width:80px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Ideraldinho</h1>
+<label class="rotulo">Período <select id="dias"><option value="1">hoje</option><option value="7" selected>7 dias</option><option value="30">30 dias</option></select></label></header>
+<div id="tudo">Carregando…</div>
+</main>
+<div id="dica" role="status"></div>
+<script>
+const $ = (tag, props = {}, ...filhos) => { const e = Object.assign(document.createElement(tag), props); e.append(...filhos.filter(f => f != null)); return e; };
+const usd = v => v == null ? "sem preço" : "US$ " + v.toLocaleString("pt-BR", {minimumFractionDigits: v && v < 0.1 ? 4 : 2, maximumFractionDigits: v && v < 0.1 ? 5 : 2});
+const seg = ms => ms == null ? "" : (ms / 1000).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " s";
+const num = v => v == null ? "" : v.toLocaleString("pt-BR", {maximumFractionDigits: 2});
+const hora = iso => iso ? new Date(iso).toLocaleString("pt-BR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "nunca";
+const numero = (rotulo, valor, nota) => $("section", {}, $("div", {className: "rotulo", textContent: rotulo}), $("div", {className: "valor", textContent: valor}), $("div", {className: "rotulo", textContent: nota || ""}));
+const secao = (titulo, texto, ...corpo) => $("section", {}, $("h2", {textContent: titulo}), $("p", {textContent: texto}), ...corpo);
+function tabela(colunas, linhas, vazio) {
+  if (!linhas.length) return $("div", {className: "rotulo", textContent: vazio});
+  const classe = i => colunas[i][1] ? "n" : "";
+  return $("div", {className: "rola"}, $("table", {},
+    $("thead", {}, $("tr", {}, ...colunas.map((c, i) => $("th", {className: classe(i), textContent: c[0]})))),
+    $("tbody", {}, ...linhas.map(l => $("tr", {}, ...l.map((v, i) => v instanceof Node ? $("td", {}, v) : $("td", {className: classe(i), textContent: v ?? ""})))))));
+}
+const dica = document.getElementById("dica");
+function comDica(alvo, texto) {
+  const abrir = e => { dica.textContent = texto; dica.style.display = "block"; const r = alvo.getBoundingClientRect(); dica.style.left = Math.max(8, Math.min(e.clientX || r.left, innerWidth - dica.offsetWidth - 8)) + "px"; dica.style.top = Math.max(8, r.top - 34) + "px"; };
+  alvo.onpointermove = alvo.onfocus = abrir; alvo.onpointerleave = alvo.onblur = () => dica.style.display = "none"; return alvo;
+}
+function porDia(dias) {
+  const maior = Math.max(...dias.map(d => d.usd), 1e-9), nome = d => d.split("-").reverse().slice(0, 2).join("/");
+  const caixa = $("div", {className: "barras"}, ...dias.map(d => { const i = $("i"); i.style.height = d.usd ? Math.max(2, 100 * d.usd / maior) + "%" : "0"; const b = $("button", {type: "button"}, i); b.setAttribute("aria-label", nome(d.dia) + ": " + usd(d.usd)); return comDica(b, usd(d.usd) + " em " + nome(d.dia)); }));
+  if (dias.length === 1) return $("div", {className: "valor", textContent: usd(dias[0].usd)});
+  return $("div", {}, $("div", {className: "rotulo", textContent: "maior dia: " + usd(maior < 1e-8 ? 0 : maior)}), caixa, $("div", {className: "pontas"}, $("span", {textContent: nome(dias[0].dia)}), $("span", {textContent: nome(dias.at(-1).dia)})));
+}
+function trilho(e, maior) { const u = $("u"), b = $("b"); u.style.width = 100 * e.nove / maior + "%"; b.style.width = 100 * e.metade / maior + "%"; return $("div", {className: "trilho"}, u, b); }
+function desenhar(d) {
+  const c = d.custo, cx = d.caixinha, maior = Math.max(...d.etapas.map(e => e.nove), 1), espera = d.etapas.find(e => e.campo === "espera_ms");
+  const erros = d.erros.reduce((s, e) => s + e.n, 0), nota = d.avaliacoes[0];
+  return [
+    $("div", {className: "numeros"},
+      numero("Gasto hoje", usd(c.hoje), c.limite ? "limite: " + usd(c.limite) + " por dia" : "sem limite"),
+      numero("Gasto no mês", usd(c.mes), "estimativa pela tabela de preços"),
+      numero("Espera comum", espera ? seg(espera.metade) : "sem dados", espera ? "9 em 10 até " + seg(espera.nove) : ""),
+      numero("Erros", num(erros), num(d.turnos) + " conversas no período"),
+      numero("Bateria", cx.bateria == null ? "sem dados" : cx.bateria + "%", cx.evento ? (cx.evento === "caiu" ? "desconectou " : "conectou ") + hora(cx.evento_em) : ""),
+      numero("Qualidade", nota ? num(nota.nota) + "%" : "sem dados", nota ? "avaliação de " + hora(nota.quando) : "rode lab/avaliar.py")),
+    secao("Custo por dia", "No período: " + usd(c.periodo) + ", dos quais " + usd(c.aquecer) + " foram para acordar o modelo antes da fala." + (c.sem_preco ? " Faltam " + c.sem_preco + " pedidos de modelo sem preço na tabela." : ""), porDia(c.por_dia)),
+    secao("Onde o tempo vai", "Barra forte: metade das vezes foi até aqui. Barra clara: 9 em cada 10. Quando a clara é muito maior, o problema é ocasional.",
+      tabela([["Etapa"], ["Tempo"], ["Metade", 1], ["9 em 10", 1], ["Medidas", 1]], d.etapas.map(e => [e.nome, trilho(e, maior), seg(e.metade), seg(e.nove), num(e.n)]), "Nenhuma medida no período.")),
+    secao("Erros", "Só o lugar e o tipo. O texto do erro fica no log do servidor.", tabela([["Onde"], ["O que"], ["Vezes", 1]], d.erros.map(e => [e.onde, e.erro, num(e.n)]), "Nenhum erro no período.")),
+    secao("Avaliações", "Rodadas de lab/avaliar.py. A nota só se compara com o mesmo conjunto de casos.",
+      tabela([["Quando"], ["Prompt"], ["Modelo"], ["Nota", 1], ["Custo", 1], ["Falhou em"]], d.avaliacoes.map(a => [hora(a.quando), a.prompt, a.modelo, num(a.nota) + "%", usd(a.usd), Object.entries(a.casos).filter(([, [p, t]]) => p < t).map(([n, [p, t]]) => n + " " + p + "/" + t).join(", ") || "nada"]), "Nenhuma rodada ainda.")),
+    secao("Versões do prompt", "O código muda quando o prompt ou as ferramentas mudam. Compare antes e depois de cada mudança.",
+      tabela([["Prompt"], ["Desde"], ["Conversas", 1], ["Primeira frase", 1], ["Tokens de saída", 1], ["Custo por conversa", 1]], d.versoes.map(v => [v.prompt, hora(v.desde), num(v.turnos), seg(v.primeira_frase_ms), num(v.saida), usd(v.usd_por_turno)]), "Nenhum pedido registrado ainda.")),
+    secao("Últimas conversas", "Uma linha por conversa, sem o que foi dito. Carga acima de 1 quer dizer processador disputado: a VPS tem um núcleo.",
+      tabela([["Quando"], ["Espera", 1], ["Fala", 1], ["Whisper", 1], ["Modelo", 1], ["Voz", 1], ["Carga", 1], ["Tokens (cache)", 1], ["Custo", 1], ["Ferramentas"], ["Erro"]],
+        d.ultimos.map(u => [hora(u.quando), seg(u.espera_ms), u.audio_s == null ? "" : num(u.audio_s) + " s", seg(u.stt_ms), seg(u.primeira_frase_ms), seg(u.voz_ms), num(u.carga), u.entrada ? num(u.entrada) + " (" + Math.round(100 * (u.cache_lido || 0) / u.entrada) + "%)" : "", u.usd == null ? "" : usd(u.usd), (u.ferramentas || []).join(", "), u.erro ? $("span", {className: "ruim", textContent: u.erro}) : ""]), "Nenhuma conversa no período.")),
+    $("p", {textContent: "Atualizado " + hora(d.agora) + ". Preços conferidos em " + c.conferida_em.split("-").reverse().join("/") + ". Dormindo na bateria no período: " + num(cx.sono_h) + " h, gastando " + num(cx.sono_pct) + "%."}),
+  ];
+}
+const seletor = document.getElementById("dias"), tudo = document.getElementById("tudo");
+async function carregar() {
+  try { const r = await fetch("/painel/dados?dias=" + seletor.value); if (!r.ok) throw Error("o servidor respondeu " + r.status); tudo.replaceChildren(...desenhar(await r.json())); }
+  catch (e) { tudo.replaceChildren($("p", {className: "ruim", textContent: "Não consegui carregar: " + e.message})); }
+}
+seletor.onchange = carregar; carregar(); setInterval(() => document.hidden || carregar(), 60000);
+</script>
+</body>
+</html>

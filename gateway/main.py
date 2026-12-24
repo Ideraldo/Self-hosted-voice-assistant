@@ -7,6 +7,7 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,7 +20,7 @@ import hmac  # noqa: E402
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response, WebSocket  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
-from fastapi.responses import FileResponse  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 
 from gateway.api.session import Session  # noqa: E402
 from gateway.config import LLMConfig, checar_token, config  # noqa: E402
@@ -29,7 +30,8 @@ from gateway.llm.base import LLMProvider  # noqa: E402
 from gateway.llm.fallback import FallbackProvider  # noqa: E402
 from gateway.llm.ollama import OllamaProvider  # noqa: E402
 from gateway.llm.openai_compat import OpenAICompatProvider  # noqa: E402
-from gateway.metricas import metricas  # noqa: E402
+from gateway.metricas import ARQUIVO, ler, metricas, resumo  # noqa: E402
+from gateway.painel import SENHA_MINIMA, cabecalhos, montar, senha_certa  # noqa: E402
 from gateway.stt.ouvido import AUDIO_MAX, OuvidoDoServidor, OuvidoIndisponivel  # noqa: E402
 from gateway.tts.voz import VozDoServidor, VozIndisponivel, comprimir  # noqa: E402
 from gateway.tools import (  # noqa: E402
@@ -46,6 +48,15 @@ from gateway.tools import (  # noqa: E402
 from gateway.tools.mcp_client import build_mcp_client  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+
+class _SemSaude(logging.Filter):
+    """O Docker chama /health a cada 30 s, e isso enterrava o resto do log."""
+
+    def filter(self, registro: logging.LogRecord) -> bool:
+        return "/health" not in registro.getMessage()
+
+
+logging.getLogger("uvicorn.access").addFilter(_SemSaude())
 
 # Antes de qualquer coisa subir: exposto com o token de exemplo, nem comeca.
 checar_token(
@@ -71,11 +82,27 @@ async def _preparar_modelos() -> None:
             await modelo.preparar()
 
 
+#: De quanto em quanto tempo o resumo das últimas 24 h vai para o log.
+RESUMO_A_CADA_S = 6 * 3600
+
+
+async def _resumir() -> None:
+    """O resumo no log: dá para ler pelo painel da Hostinger, sem entrar na VPS."""
+    while True:
+        await asyncio.sleep(RESUMO_A_CADA_S)
+        if ARQUIVO.exists():
+            desde = datetime.now().astimezone() - timedelta(hours=24)
+            logging.info("ultimas 24 h:\n%s", resumo(await asyncio.to_thread(ler, ARQUIVO, desde)))
+
+
 @asynccontextmanager
 async def _subida(_: FastAPI):
     """Carrega ouvido e voz em segundo plano: quem pagava era a primeira fala."""
-    metricas.ligar()
+    metricas.ligar(fuso=config.timezone, limite=config.limite_diario_usd)
+    if config.painel_senha and len(config.painel_senha) < SENHA_MINIMA:
+        logging.warning("painel desligado: PAINEL_SENHA precisa de %d caracteres", SENHA_MINIMA)
     _soltar(_preparar_modelos())
+    _soltar(_resumir())
     yield
 
 
@@ -317,6 +344,31 @@ async def cliente_web() -> FileResponse:
     )
 
 
+def _exigir_senha(authorization: str) -> None:
+    """404 sem senha configurada, 401 com a errada: o navegador abre a caixa de login."""
+    if len(config.painel_senha) < SENHA_MINIMA:
+        raise HTTPException(status_code=404)
+    if not senha_certa(authorization, config.painel_senha):
+        raise HTTPException(
+            status_code=401, detail="senha", headers={"WWW-Authenticate": 'Basic realm="Ideraldinho"'}
+        )
+
+
+@app.get("/painel", include_in_schema=False)
+async def painel(authorization: str = Header(default="")) -> FileResponse:
+    _exigir_senha(authorization)
+    return FileResponse(WEB / "painel.html", media_type="text/html; charset=utf-8", headers=cabecalhos())
+
+
+@app.get("/painel/dados", include_in_schema=False)
+async def painel_dados(dias: int = 7, authorization: str = Header(default="")) -> Response:
+    _exigir_senha(authorization)
+    dados = await asyncio.to_thread(
+        montar, ARQUIVO, min(max(dias, 1), 90), config.timezone, config.limite_diario_usd
+    )
+    return JSONResponse(dados, headers=cabecalhos())
+
+
 voz = (
     VozDoServidor(config.web_tts_voice, Path(config.web_tts_dir))
     if config.web_tts_voice.strip()
@@ -366,6 +418,7 @@ async def ouvir(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except OuvidoIndisponivel as exc:
+        metricas.erro("ouvido", exc)
         # 503, e nao 500: a pagina le isto como "use o reconhecimento do navegador".
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -405,6 +458,7 @@ async def falar(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except VozIndisponivel as exc:
+        metricas.erro("voz", exc)
         # 503, e nao 500: a pagina le isto como "use a voz do navegador".
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
