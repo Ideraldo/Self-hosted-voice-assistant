@@ -72,7 +72,7 @@ ROTEIROS = [
         ("quanto é sete vezes oito", r"^(?!.*(juliana|m[úu]sica|echo)).*(56|cinquenta e seis)", False, 30),
     ]),
     ("transcrição torta", [
-        ("qual é a capital da Austrália", r"camberra|canberra", False, 40),
+        ("qual é a capital da Austrália", r"camberra|canberra", False, 14),
         ("me esplica o que é um buraco nego", r"gravidade|luz", False, 80),
         ("que oras são agora", r"\d", False, 40),
     ]),
@@ -93,11 +93,12 @@ ROTEIROS = [
         ("quanto tempo demora pra chegar lá", r"\?\s*$", True, 25),
     ]),
     ("não pergunta quando dá", [
-        ("quantos dias tem fevereiro", r"28|vinte e oito", False, 40),
+        ("quantos dias tem fevereiro", r"28|vinte e oito", False, 25),
         ("me fala uma curiosidade", r"[.!]\s*$", False, 60),
     ]),
     ("conhecimento geral", [
-        ("quem escreveu Dom Casmurro", r"machado", False, 45),
+        ("quem escreveu Dom Casmurro", r"machado", False, 14),
+        ("e em que ano foi", r"1899|1900|noventa e nove", False, 14),
         ("como faz um ovo cozido no ponto", r"minuto", False, 80),
     ]),
 ]
