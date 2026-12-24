@@ -187,6 +187,30 @@ Mostra onde o tempo de cada resposta foi parar, nos últimos sete dias
 (`--horas 24` olha só o último). As medidas ficam no volume e sobrevivem à
 atualização. São números e nomes de ferramenta; o que foi dito não é guardado.
 
+O resumo das últimas 24 horas também vai para o log do contêiner a cada seis, e
+dali se lê pelo painel da Hostinger.
+
+### A página /painel
+
+Uma vez só, crie a senha e veja qual é:
+
+```bash
+echo "PAINEL_SENHA=$(openssl rand -hex 16)" >> .env
+grep '^PAINEL_SENHA=' .env
+docker compose --env-file .env -f gateway/docker-compose.prod.yml up -d --build
+docker compose --env-file .env -f gateway/docker-compose.prod.yml restart proxy
+```
+
+Abra `https://ideraldinho.ideraldo.com/painel`: qualquer usuário, e a senha acima.
+
+### Avaliar a qualidade
+
+```bash
+docker compose --env-file .env -f gateway/docker-compose.prod.yml exec -T gateway python - < lab/avaliar.py
+```
+
+O que cada número quer dizer está em [observabilidade.md](observabilidade.md).
+
 Para comparar um ajuste do modelo sem mexer no `.env`, a bancada de conversa
 aceita a variável na linha de comando e diz a espera no fim:
 

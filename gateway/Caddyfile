@@ -1,9 +1,9 @@
 # O proxy do gateway na VPS. O Caddy pede e renova o certificado sozinho: basta
 # o DNS do dominio apontar para a VPS e as portas 80 e 443 estarem abertas.
 #
-# So cinco caminhos existem para fora: o WebSocket do aparelho, o /health, o
+# So estes caminhos existem para fora: o WebSocket do aparelho, o /health, o
 # /app (o cliente web), o /stt (a fala gravada vira texto) e o /tts (a resposta
-# vira audio). O resto responde 404.
+# vira audio) e o /painel (as medidas, com senha). O resto responde 404.
 #
 # Mudou este arquivo? O proxy so o le ao subir: `restart proxy` depois do pull.
 
@@ -21,7 +21,7 @@
 }
 
 {$GATEWAY_DOMAIN} {
-	@gateway path /ws /health /app /stt /tts
+	@gateway path /ws /health /app /stt /tts /painel /painel/dados
 	handle @gateway {
 		reverse_proxy gateway:8000
 	}

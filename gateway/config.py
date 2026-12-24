@@ -99,6 +99,12 @@ class GatewayConfig:
     # Quando a resposta termina em pergunta, o aparelho reabre o microfone
     # sozinho. O numero e quantas vezes seguidas; 0 desliga.
     reabrir_em_pergunta: int = int(os.getenv("REABRIR_EM_PERGUNTA", "3"))
+    # Teto de gasto com o modelo por dia, em dolares: chegou nele, o gateway para de
+    # chamar a API ate a virada do dia. Existe para o defeito que chama sem parar;
+    # o uso normal fica muito abaixo. 0 desliga.
+    limite_diario_usd: float = float(os.getenv("LIMITE_DIARIO_USD", "0.50"))
+    # A senha do /painel. Vazia, a pagina nao existe.
+    painel_senha: str = os.getenv("PAINEL_SENHA", "").strip()
     # Segundos de silencio que encerram o assunto: a frase seguinte comeca do
     # zero, a nao ser que retome ("e amanha?").
     conversa_expira_s: float = float(os.getenv("CONVERSA_EXPIRA_S", "180"))

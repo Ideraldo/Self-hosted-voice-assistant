@@ -30,9 +30,10 @@ from common.messages import (
     Utterance,
 )
 from common.serialization import decode, encode
+from gateway.custos import LimiteDeGasto
 from gateway.conversation.history import CONVERSA_EXPIRA_S, Conversation
 from gateway.llm.base import LLMProvider
-from gateway.metricas import metricas
+from gateway.metricas import carga, metricas
 from gateway.timing import Turn
 from gateway.tools import (
     CAIXINHA_TOOL_NAMES,
@@ -76,6 +77,9 @@ TOOL_TIMEOUT = 10.0
 #: com o servidor"): aqui o servidor está de pé e a conversa continua, quem
 #: sumiu foi o provedor do LLM. Sem acento, como toda frase que vai para o Piper.
 LLM_FORA_DO_AR = "Nao consegui falar com o modelo agora. Tenta de novo daqui a pouco."
+
+#: O teto de gasto do dia (LIMITE_DIARIO_USD). Alarme e timer seguem na caixinha.
+SEM_VERBA = "Bati no limite de gasto de hoje. Amanhã a gente continua."
 
 
 #: O modelo respondeu, e respondeu nada: texto vazio, ou só pedidos de
@@ -138,6 +142,8 @@ def _falha_definitiva(exc: BaseException) -> bool:
     mesma recusa. O status é procurado nos dois lugares em que os provedores
     daqui o deixam -- `ErroHTTP.status` e a resposta do `httpx.HTTPStatusError`.
     """
+    if isinstance(exc, LimiteDeGasto):
+        return True
     status = getattr(exc, "status", None)
     if status is None:
         status = getattr(getattr(exc, "response", None), "status_code", None)
@@ -227,6 +233,7 @@ class Session:
         # conversariam a noite inteira, pagando LLM.
         self._reabrir_em_pergunta = reabrir_em_pergunta
         self._perguntas_seguidas = 0
+        self._aparelho = ""
         # Quantas vezes repetir o pedido ao LLM que falhou antes de começar a
         # responder. Zero aqui; quem liga é o `gateway.main`, e só sem reserva
         # -- com reserva, a retentativa é o outro provedor.
@@ -267,6 +274,12 @@ class Session:
                 await self._turn()
         except WebSocketDisconnect:
             log.info("device disconnected")
+            self._anotar("caiu")
+
+    def _anotar(self, evento: str) -> None:
+        # Só a caixinha: o celular entra e sai o tempo todo, e isso não diz nada.
+        if self._aparelho.startswith("caixinha"):
+            metricas.gravar(tipo="caixinha", evento=evento)
 
     async def _authenticate(self) -> bool:
         raw = await self._ws.receive_text()
@@ -296,6 +309,8 @@ class Session:
             self._tools = CAIXINHA_TOOLS + [t for t in self._tools if t not in DEVICE_TOOLS]
 
         log.info("session started: %s", message.device_id)
+        self._aparelho = message.device_id
+        self._anotar("conectou")
         await self._send(StateMessage(value=State.IDLE))
         # Depois de uma atualização do servidor, a primeira fala já encontra o
         # modelo acordado com as ferramentas deste aparelho.
@@ -311,6 +326,7 @@ class Session:
             return
 
         turn = Turn()
+        codigo = metricas.comecar_turno()
         do_ouvido = metricas.do_ouvido(text)
         self._expects_reply = False
         await self._send(StateMessage(value=State.THINKING))
@@ -333,17 +349,20 @@ class Session:
             # servidor de pé. Provedor fora do ar é rotina, ainda mais com o
             # LLM numa API de nuvem: o turno termina, a sessão não.
             log.error("LLM indisponivel; turno abandonado: %r", exc.__cause__)
+            metricas.erro("modelo", exc.__cause__ or exc)
             self._conversation.rollback(antes)
             # O aviso vai como frase do assistente, e não como `error`: o
             # dispositivo fala transcript e só imprime erro, e aqui o que
             # importa é a pessoa ouvir. O que já tinha sido falado fica falado;
             # a meia frase que estava pendente é descartada.
+            aviso = SEM_VERBA if isinstance(exc.__cause__, LimiteDeGasto) else LLM_FORA_DO_AR
             if not exc.falando:
                 await self._send(StateMessage(value=State.SPEAKING))
-            await self._send(Transcript(text=LLM_FORA_DO_AR, role="assistant", final=False))
+            await self._send(Transcript(text=aviso, role="assistant", final=False))
             answer = ""
         except TurnoAbortado as exc:
             log.warning("turno abortado: %s", exc)
+            metricas.erro("turno", "abortado")
             self._conversation.rollback(antes)
             # O `error` é a última mensagem deste turno, e não vem `idle`
             # depois: o dispositivo sai do turno ao lê-lo, e um `idle` sobrando
@@ -360,6 +379,7 @@ class Session:
                 # Resposta vazia quer dizer que nada foi falado -- toda frase
                 # enviada entra em `full` --, então o `speaking` ainda não saiu.
                 log.warning("turno sem resposta do modelo")
+                metricas.erro("modelo", "resposta vazia")
                 await self._send(StateMessage(value=State.SPEAKING))
                 await self._send(Transcript(text=SEM_RESPOSTA, role="assistant", final=False))
         if answer:
@@ -379,7 +399,9 @@ class Session:
         perguntou = bool(answer) and (self._expects_reply or self._conversa_segue(answer))
         await self._send(StateMessage(value=State.IDLE, expects_reply=True if perguntou else None))
         turn.report()
-        metricas.gravar(**do_ouvido, **turn.resumo(), perguntou=perguntou)
+        metricas.gravar(
+            tipo="turno", turno=codigo, **do_ouvido, **turn.resumo(), perguntou=perguntou, carga=carga()
+        )
 
     async def _falar_pronta(self, frase: str) -> str:
         """Fala uma frase que o código redigiu, sem LLM."""
@@ -481,6 +503,7 @@ class Session:
                         raise LLMIndisponivel(falando=spoken) from exc
                     retentativas -= 1
                     log.warning("llm falhou antes de responder (%r); tentando de novo", exc)
+                    metricas.erro("modelo (tentou de novo)", exc)
                     await asyncio.sleep(RETRY_PAUSA)
 
         # Uma rodada por chamada de ferramenta: o modelo pede, o dispositivo
@@ -532,7 +555,7 @@ class Session:
                 # Não são defeito de ferramenta: o socket caiu, ou o turno já
                 # foi encerrado com `error`. Cada um tem quem o trate acima.
                 raise
-            except Exception:  # noqa: BLE001 -- ver o comentário abaixo
+            except Exception as exc:  # noqa: BLE001 -- ver o comentário abaixo
                 # As ferramentas viram frase o erro que conhecem; o que chega
                 # aqui é o que ninguém previu -- um `KeyError` num JSON que
                 # mudou de forma, um defeito nosso. Subindo, fechava o socket e
@@ -543,6 +566,10 @@ class Session:
                 log.exception("ferramenta %s %s levantou excecao", nome, args)
                 resultado = "falhou: erro interno ao executar a ferramenta"
                 quebrou = True
+                metricas.erro(f"ferramenta {nome}", exc)
+            else:
+                if str(resultado).startswith("falhou"):
+                    metricas.erro(f"ferramenta {nome}", "falhou")
             turn.mark(f"ferramenta:{nome}")
 
             # O par pedido/resultado vai para o histórico **sempre**, inclusive

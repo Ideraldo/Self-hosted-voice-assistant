@@ -91,6 +91,7 @@ Per topic:
 |---|---|
 | Offline timers, alarms, the intent router | [`docs/nivel-0-offline.md`](docs/nivel-0-offline.md) |
 | Gateway, container, model choice, web search | [`docs/gateway-e-modelo.md`](docs/gateway-e-modelo.md) |
+| Observability, LLM costs and evals: a study guide | [`docs/observabilidade.md`](docs/observabilidade.md) |
 | The web client: talking to it from a phone or a browser | [`docs/cliente-web.md`](docs/cliente-web.md) |
 | Deploying the gateway to a VPS: TLS, token, DNS, firewall | [`docs/deploy-vps.md`](docs/deploy-vps.md) |
 | Music: `tipo`, playlists, devices, scopes | [`docs/spotify.md`](docs/spotify.md) |
