@@ -19,6 +19,10 @@ def test_ele_pergunta_quando_chutar_daria_errado_e_so_ai():
     assert "Se deu pra entender, responda direto" in SYSTEM_PROMPT
 
 
+def test_pergunta_de_fato_pede_resposta_de_uma_frase():
+    assert "Responda só o que foi perguntado e pare" in SYSTEM_PROMPT
+
+
 def test_a_regra_de_nao_fingir_acao_continua():
     assert "NUNCA diga que fez algo sem ter chamado a ferramenta" in SYSTEM_PROMPT
 
