@@ -131,6 +131,15 @@ As decisões, e o erro que cada uma evita:
 você queria sem piorar outro? Fica. Quando a nota chega a 100%, os casos ficaram
 fáceis: junte outros.
 
+**Um exemplo real.** A primeira rodada, em 25/12/2026, deu 91% e achou dois defeitos.
+"Manda parabéns pra ele" foi 0 de 3: ele perguntava "Quem é ele?" e emendava "Me fala
+o nome". Parece bom de ler, mas o microfone só reabre quando a pergunta é a última
+coisa dita. A causa era uma linha do prompt: "termine com afirmação".
+
+**Não cole a frase do teste no prompt.** Ele passaria naquele caso e só nele. A correção
+descreveu o comportamento, e cada caso corrigido ganhou um **primo** com outra frase.
+Se o original passa e o primo não, o prompt decorou a prova.
+
 **O que ele não mede:** o Whisper, a voz e a vida real. Ele começa do texto. Nota boa
 com você irritado quer dizer que falta caso.
 

@@ -19,6 +19,11 @@ def test_ele_pergunta_quando_chutar_daria_errado_e_so_ai():
     assert "Se deu pra entender, responda direto" in SYSTEM_PROMPT
 
 
+def test_a_pergunta_e_a_ultima_coisa_que_ele_fala():
+    """O microfone so reabre se a resposta terminar nela (`_conversa_segue`)."""
+    assert "nada depois do ponto de interrogação" in SYSTEM_PROMPT
+
+
 def test_pergunta_de_fato_pede_resposta_de_uma_frase():
     assert "Responda só o que foi perguntado e pare" in SYSTEM_PROMPT
 
